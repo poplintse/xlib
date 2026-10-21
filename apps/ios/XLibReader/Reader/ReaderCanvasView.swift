@@ -131,12 +131,14 @@ final class ReaderCanvasView: UIView, UIGestureRecognizerDelegate {
         accessibilityTraits = .staticText
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: "上一页") { [weak self] _ in
-                self?.onPreviousPage?()
-                return self != nil
+                guard let self, self.selection == nil else { return false }
+                self.onPreviousPage?()
+                return true
             },
             UIAccessibilityCustomAction(name: "下一页") { [weak self] _ in
-                self?.onNextPage?()
-                return self != nil
+                guard let self, self.selection == nil else { return false }
+                self.onNextPage?()
+                return true
             },
             UIAccessibilityCustomAction(name: "显示阅读菜单") { [weak self] _ in
                 self?.onToggleMenu?()

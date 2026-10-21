@@ -102,7 +102,7 @@ struct LibraryView: View {
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { confirmation = .deleteBooks([book.id]) } label: { Label("删除", systemImage: "trash") }
+                            Button(role: .destructive) { confirmation = .deleteBook(book) } label: { Label("删除", systemImage: "trash") }
                             Button { directoryManagementBook = book } label: { Label("目录管理", systemImage: "list.bullet.rectangle") }
                                 .tint(theme.accent)
                                 .disabled(model.tocBusyBookIDs.contains(book.id))
@@ -120,11 +120,19 @@ struct LibraryView: View {
                 BookRow(book: book, theme: theme, selected: selection.contains(book.id))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("library.book.\(book.id.uuidString)")
         } else {
             Button { path.append(book) } label: {
                 BookRow(book: book, theme: theme, selected: nil)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("library.book.\(book.id.uuidString)")
+            .contextMenu {
+                Button(role: .destructive) { confirmation = .deleteBook(book) } label: {
+                    Label("删除本地书籍", systemImage: "trash")
+                }
+                .accessibilityIdentifier("library.deleteBook")
+            }
         }
     }
 
@@ -170,6 +178,8 @@ struct LibraryView: View {
     private func perform(_ confirmation: ManagementConfirmation) {
         self.confirmation = nil
         switch confirmation {
+        case .deleteBook(let book):
+            Task { await model.delete(ids: [book.id]) }
         case .deleteBooks(let ids):
             Task {
                 await model.delete(ids: ids)
@@ -185,22 +195,26 @@ struct LibraryView: View {
 }
 
 private enum ManagementConfirmation {
+    case deleteBook(Book)
     case deleteBooks(Set<UUID>)
 
     var title: String {
         switch self {
+        case .deleteBook(let book): "删除《\(book.title)》？"
         case .deleteBooks: "删除所选书籍？"
         }
     }
 
     var confirmLabel: String {
         switch self {
-        case .deleteBooks: "删除书籍"
+        case .deleteBook, .deleteBooks: "删除书籍"
         }
     }
 
     var message: String {
         switch self {
+        case .deleteBook(let book):
+            "将删除本机《\(book.title)》及其 TXT 文件、阅读位置、目录和书签，云端阅读进度不受影响。此操作无法撤销。"
         case .deleteBooks(let ids):
             "将删除 \(ids.count) 本书及其本地 TXT 文件、目录和书签，此操作无法撤销。"
         }

@@ -38,13 +38,17 @@ CAP-PROGRESS-SYNC：**implementation vs capability conflict**。进度响应解�
 
 | 用户行为 | Classification | 当前范围 |
 |---|---|---|
+| 书架横滑、纵滑与长按删除 | A. Existing Product Capability：CAP-LIBRARY；具体手势属 F. Implementation Detail | 横滑展开/收起操作；纵滑不打开书籍或触发长按；长按显示删除按钮，松手不打开；点击删除仍须确认，取消保留数据；导入占位不参与，管理模式保留多选 |
+| 阅读进度条反馈与可见性 | A. Existing Product Capability：CAP-READING；控件样式属 F. Implementation Detail | 左侧从固定 0% 改为当前滑块值，显示一位小数，拖动立即更新，翻页/程序定位同步；明暗主题均提供完整轨道及已读段反差，轨道 6dp、滑块 20dp |
 | 批量导入与重复内容跳过 | A. Existing Product Capability：CAP-LIBRARY | 单次去重 URI 后最多 20 本，超限整批拒绝；逐本完成，单项失败不阻断后续；完整字节相同则跳过，不覆盖旧数据。跨端批量上限、重复策略尚未确认 |
 | 搜索前选择从书首开始 | A. Existing Product Capability：CAP-SEARCH 的候选扩展 | 默认仍从当前页起搜；主动选书首则只搜一遍全书；切换范围清空结果、保留输入，不改正式进度。尚未成为其他客户端要求 |
-| 选取并复制正文 | C. Candidate Capability：CAP-TEXT-COPY | 当前页内原文复制；不改正式进度，不上传正文 |
+| 选取并复制正文 | C. Candidate Capability：CAP-TEXT-COPY | 当前页内原文复制；长按后持续按住可双向扩选，回到原词恢复初始选区，松手显示复制/取消，再用端点微调；不改正式进度，不上传正文 |
 | 阶段门控、配置隔离、单书云端删除 | D. Shared Optional Capability 的已有实现 | 分别归入 CAP-PROGRESS-SYNC、CAP-SYNC-IDENTITY、CAP-CLOUD-DATA-CONTROL，不新增能力 |
 | 占位卡片、系统多选、选区拖动锚点与应用内复制浮层 | F. Implementation Detail | 分别服务于导入或复制；正文不启动系统 ActionMode/context 菜单，拖动时隐藏浮层、松手重定位，返回先取消选区。进入选区停止自动翻页，取消不自动恢复。不是独立平台 Feature |
 
 实现细节及边界见 [Android 阅读交互](../../../apps/android/README.md)。批量导入、去重和搜索范围选择均有跨端意义，不能仅因 Android 先实现就归为平台专属，也不能据此修改其他端范围。
+
+书架手势和长按确认的测试源码为 `BookRowGesturesTest`、`BookLongPressDeleteTest`；进度反馈/拖动及明暗对比为 `ReaderProgressControlTest`；持续拖动扩选为 `ReaderLongPressDragTest`、`ReaderTextSelectionTest`。这些测试不等同新增真机验收。本轮审查覆盖 `17276cd`、`610ec0d`、`8bab636`；构建号策略属 F，不新增产品能力。iOS 后续范围及已有复制实现见 [iOS 交互需求](ios-interaction-requirements.md)。
 
 ## Planned Capabilities
 

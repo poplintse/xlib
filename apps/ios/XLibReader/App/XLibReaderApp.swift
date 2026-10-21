@@ -66,6 +66,15 @@ struct XLibReaderApp: App {
                         try Data(text.utf8).write(to: source)
                         let book = try await store.importBook(from: source)
                         try await store.saveTOC([], for: book)
+                        if scenario == "library" {
+                            try await store.saveProgress(bookID: book.id, offset: 3, updatedAt: Date(timeIntervalSince1970: 1_700_000_000))
+                            _ = try await store.addBookmark(bookID: book.id, offset: 3, excerpt: "保留至确认删除")
+                            for index in 1...12 {
+                                let other = root.appending(path: "保留书籍\(index).txt")
+                                try Data("第\(index)本书的独立正文。".utf8).write(to: other)
+                                _ = try await store.importBook(from: other)
+                            }
+                        }
                     }
                     if scenario == "sync" {
                         await sync.start()

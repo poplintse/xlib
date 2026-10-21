@@ -24,6 +24,31 @@ final class ReaderCoreTests: XCTestCase {
         XCTAssertNil(ReaderTextSelection.word(in: text, at: 5))
     }
 
+    func testCopySelectionReturnsToInitialWordAndKeepsComposedCharactersIntact() throws {
+        let text = "中文 e\u{301} 👨‍👩‍👧‍👦 word\n下一行"
+        let value = text as NSString
+        let initial = try XCTUnwrap(ReaderTextSelection.word(in: text, at: value.range(of: "word").location))
+        let family = value.range(of: "👨‍👩‍👧‍👦")
+        for offset in family.location..<NSMaxRange(family) {
+            let dragged = ReaderTextSelection.draggedRange(in: text, initial: initial, to: offset)
+            XCTAssertEqual(value.substring(with: dragged), "👨‍👩‍👧‍👦 word")
+        }
+        for offset in 0...value.length {
+            let dragged = ReaderTextSelection.draggedRange(in: text, initial: initial, to: offset)
+            XCTAssertEqual(value.rangeOfComposedCharacterSequences(for: dragged), dragged)
+            for start in [true, false] {
+                let adjusted = ReaderTextSelection.movedHandle(in: text, selection: dragged, start: start, to: offset)
+                XCTAssertGreaterThan(adjusted.length, 0)
+                XCTAssertEqual(value.rangeOfComposedCharacterSequences(for: adjusted), adjusted)
+            }
+        }
+        for offset in initial.location..<NSMaxRange(initial) {
+            XCTAssertEqual(ReaderTextSelection.draggedRange(in: text, initial: initial, to: offset), initial)
+        }
+        let entirePage = ReaderTextSelection.draggedRange(in: text, initial: NSRange(location: 0, length: 1), to: value.length)
+        XCTAssertEqual(value.substring(with: entirePage), text)
+    }
+
     @MainActor
     func testReturningWithSameLayoutRestartsInterruptedLoad() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -354,6 +379,23 @@ final class ReaderCoreTests: XCTestCase {
         var selection = ReaderProgressSelection(progress: 1)
         selection.fractionalPercent = 99
         XCTAssertEqual(selection.progress, 1)
+        XCTAssertEqual(selection.fractionalPercent, 0)
+    }
+
+    func testProgressSelectionImmediatelyNormalizesBothWheelsAtOneHundredPercent() {
+        var selection = ReaderProgressSelection(progress: 0.7354)
+        selection.wholePercent = 100
+        XCTAssertEqual(selection.fractionalPercent, 0)
+        XCTAssertEqual(selection.progress, 1)
+        selection.fractionalPercent = 99
+        XCTAssertEqual(selection.fractionalPercent, 0)
+        selection.wholePercent = 99
+        XCTAssertEqual(selection.fractionalPercent, 0)
+        selection.fractionalPercent = 99
+        XCTAssertEqual(selection.progress, 0.9999, accuracy: 0.000_001)
+        selection.wholePercent = 0
+        selection.fractionalPercent = 0
+        XCTAssertEqual(selection.progress, 0)
     }
 
     @MainActor

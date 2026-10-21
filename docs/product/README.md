@@ -30,6 +30,6 @@ XLib 帮助用户导入本地 TXT、离线阅读和精确恢复阅读位置，�
 
 ## 实现与文档边界
 
-初始盘点于 2026-09-14，整理更新于 2026-09-15。实现与验证状态集中在 [CURRENT](../CURRENT.md)，不代表已发布版本。重要规则与来源可从 [决策索引](decisions/README.md) 追溯；初始化错误和后续确认结果已在 [0001](decisions/0001-capability-baseline-and-open-questions.md) 纠正。
+初始盘点于 2026-09-14。实现与验证状态集中在 [CURRENT](../CURRENT.md)，不代表已发布版本。Android 阅读交互变化及下一步 iOS 实现范围见 [iOS 交互需求](clients/ios-interaction-requirements.md)。重要规则与来源可从 [决策索引](decisions/README.md) 追溯；初始化错误和后续确认结果已在 [0001](decisions/0001-capability-baseline-and-open-questions.md) 纠正。
 
 [愿景](../VISION.md) 提供方向；docs/features 只保留平台交互或实现索引；[API](../API.md) 集中维护现行接口。发布清单保留历史，当前 draft 不能描述为已发布。

@@ -6,7 +6,7 @@
 
 ## Implemented Capabilities
 
-CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PREFERENCES，以及 Shared Optional 的 CAP-SYNC-IDENTITY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL；candidate CAP-AUTO-PAGING 有实现。见 [矩阵](../matrix/capability-matrix.md)。
+CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PREFERENCES，以及 Shared Optional 的 CAP-SYNC-IDENTITY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL；candidate CAP-AUTO-PAGING、CAP-TEXT-COPY 有实现。正文复制含页内长按持续拖动、端点微调及主动复制/取消，临时选区不写正式进度。见 [矩阵](../matrix/capability-matrix.md)。
 
 ### Product Capability 实现
 
@@ -41,7 +41,13 @@ CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PR
 
 ## Planned Capabilities
 
-尚无明确的逐项新增能力承诺，不自动从其他客户端复制计划。
+本轮没有新 Capability。用户已安排下一步完善已有能力的交互，详细范围、现有实现与验收条件见 [iOS 阅读交互需求](ios-interaction-requirements.md)：
+
+- CAP-LIBRARY：补充书架长按删除入口及手势互斥；保留已有侧滑、确认和管理模式。
+- CAP-READING：用户已确认保留两位小数双滚轮与“前往”确认，完善位置调整反馈和主题可见性；调整滚轮仅改变待选择值，确认后执行定位。
+- candidate CAP-TEXT-COPY：先核验已实现的页内持续拖动、端点、复制/取消及进度隔离，发现缺口再修复。
+
+这些是已有能力的客户端完善计划，不表示所有业务能力未实现，也不要求复制 Android 尺寸或布局。
 
 ## Unsupported Capabilities
 

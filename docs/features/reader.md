@@ -94,6 +94,8 @@ XLib 是原生 Android TXT 阅读器，主要页面包括书架、阅读、搜�
 - 确认删除后，清理该书的本地 TXT、副本缓存、目录、书签和 metadata。该操作不可撤销，必须明确提示。
 - 管理模式继续支持多选并批量删除。
 
+横滑与纵向滚动需互斥，纵滑不触发打开或长按。长按卡片显示删除按钮，松手不打开书籍；点击按钮仍需删除确认，点击卡片正文隐藏按钮。导入占位不参与这些操作。手势和进度条的现行细节见 [Android 阅读交互](../../apps/android/README.md)；下一步 iOS 工作见 [iOS 交互需求](../product/clients/ios-interaction-requirements.md)，不从本文件继承 Android 控件尺寸。
+
 ### 4.4 版本号
 
 - 页面左下角固定显示 `v<versionName> build <versionCode>`。

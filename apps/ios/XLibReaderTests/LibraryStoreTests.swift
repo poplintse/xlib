@@ -3,6 +3,38 @@ import XCTest
 @testable import XLibReader
 
 final class LibraryStoreTests: XCTestCase {
+    func testSingleBookDeletionRemovesOnlyItsLocalFileProgressBookmarksAndTOC() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = testLibraryStore(root: root)
+        let source = root.appending(path: "source.txt")
+        try Data("第一章\n本地删除验证。".utf8).write(to: source)
+        let target = try await store.importBook(from: source)
+        let other = try await store.importBook(from: source)
+        for book in [target, other] {
+            try await store.saveProgress(bookID: book.id, offset: 3, updatedAt: Date(timeIntervalSince1970: 1_700_000_000))
+            _ = try await store.addBookmark(bookID: book.id, offset: 3, excerpt: "书签")
+            try await store.saveTOC([TocEntry(id: UUID(), title: "第一章", offset: 0, level: 0)], for: book)
+        }
+        let targetURL = await store.url(for: target)
+        let otherURL = await store.url(for: other)
+        try await store.deleteBooks(ids: [target.id])
+        let remaining = try await store.load()
+        let deletedMarks = try await store.bookmarks(for: target.id)
+        let deletedTOC = try await store.cachedTOC(for: target)
+        let otherMarks = try await store.bookmarks(for: other.id)
+        let otherTOC = try await store.cachedTOC(for: other)
+        XCTAssertEqual(remaining.map(\.id), [other.id])
+        XCTAssertEqual(remaining.first?.offset, 3)
+        XCTAssertEqual(remaining.first?.updatedAt, Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: targetURL.path))
+        XCTAssertTrue(deletedMarks.isEmpty)
+        XCTAssertNil(deletedTOC)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: otherURL.path))
+        XCTAssertEqual(otherMarks.count, 1)
+        XCTAssertEqual(otherTOC?.count, 1)
+    }
+
     func testImportAndReloadPreserveUnknownAndRealReadingTimes() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

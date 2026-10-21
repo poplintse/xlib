@@ -34,8 +34,8 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 支持批量导入与完整字节去重；20 本上限及重复策略仅为该端扩展，未形成跨端承诺，见客户端文档 |
-| iOS | implemented | 以客户端文档及已知差异为准 |
+| Android | implemented | 批量导入与完整字节去重；书架区分横滑、纵向滚动、点击及长按，长按显示删除入口，仍需确认；20 本上限及重复策略仅为该端扩展 |
+| iOS | implemented | 已有侧滑编辑/删除、删除确认和管理模式；长按入口及手势验收属于后续交互完善，见 [iOS 交互需求](../clients/ios-interaction-requirements.md) |
 | macOS | planned | 仅有基础阅读/书库方向，尚无 target |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 

@@ -1,6 +1,186 @@
 import XCTest
+import UIKit
 
 final class XLibReaderUITests: XCTestCase {
+    @MainActor
+    func testLibraryLongPressDeletionConfirmsTargetAndKeepsOtherBooks() {
+        let app = launchApp(scenario: "library")
+        let book = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "能力验收")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        book.press(forDuration: 0.8)
+        let delete = app.buttons["library.deleteBook"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["reader.textCanvas"].exists)
+        delete.tap()
+        let confirm = app.buttons["删除书籍"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["删除《能力验收》？"].exists)
+        cancelConfirmation(in: app)
+        XCTAssertTrue(book.exists)
+        book.tap()
+        showReaderMenu(app)
+        app.buttons["目录"].tap()
+        XCTAssertTrue(app.buttons["书签"].waitForExistence(timeout: 5))
+        app.buttons["书签"].tap()
+        let bookmarks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "catalog.bookmark."))
+        XCTAssertTrue(bookmarks.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(bookmarks.count, 1)
+        app.buttons["返回阅读"].tap()
+        showReaderMenu(app)
+        app.buttons["回到书架"].tap()
+        book.press(forDuration: 0.8)
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(book.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "保留书籍")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["12 本本地书籍"].exists)
+    }
+
+    @MainActor
+    func testLibrarySwipeScrollAndManagementDoNotAlsoOpenBooks() {
+        let app = launchApp(scenario: "library")
+        let book = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "能力验收")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        let swipeStart = book.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+        let swipeEnd = book.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.54))
+        swipeStart.press(forDuration: 0.05, thenDragTo: swipeEnd)
+        XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["目录管理"].exists)
+        book.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["编辑"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["reader.textCanvas"].exists)
+        book.swipeLeft()
+        XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: 5))
+        book.swipeRight()
+        XCTAssertTrue(app.buttons["编辑"].waitForNonExistence(timeout: 5))
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertFalse(app.staticTexts["reader.textCanvas"].exists)
+        XCTAssertFalse(app.buttons["library.deleteBook"].exists)
+        app.swipeDown()
+        app.swipeDown()
+        app.buttons["管理书籍"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.book.")).firstMatch
+        first.press(forDuration: 0.8)
+        XCTAssertFalse(app.buttons["library.deleteBook"].exists)
+        XCTAssertFalse(app.staticTexts["reader.textCanvas"].exists)
+        if !app.buttons["删除书籍 1"].exists { first.tap() }
+        app.buttons["删除书籍 1"].tap()
+        XCTAssertTrue(app.buttons["删除书籍"].waitForExistence(timeout: 5))
+        cancelConfirmation(in: app)
+        app.buttons["完成管理"].tap()
+        XCTAssertTrue(app.staticTexts["13 本本地书籍"].exists)
+    }
+
+    @MainActor
+    func testProgressWheelsPreviewWithoutCommittingAndReopenAtConfirmedPosition() {
+        let app = launchApp(scenario: "reading")
+        openFixtureReader(app)
+        let progress = app.buttons["reader.progressButton"]
+        let original = progress.value as? String
+        progress.tap()
+        let whole = app.pickers["reader.progressWholePicker"].pickerWheels.firstMatch
+        let fraction = app.pickers["reader.progressFractionPicker"].pickerWheels.firstMatch
+        XCTAssertTrue(whole.waitForExistence(timeout: 5))
+        whole.adjust(toPickerWheelValue: "73")
+        fraction.adjust(toPickerWheelValue: "54")
+        XCTAssertEqual(app.staticTexts["reader.progressPreview"].label, "73.54%")
+        XCTAssertEqual(progress.value as? String, original)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertFalse(whole.exists)
+        XCTAssertEqual(progress.value as? String, original)
+        progress.tap()
+        XCTAssertEqual(whole.value as? String, "0")
+        XCTAssertEqual(fraction.value as? String, "00")
+        whole.adjust(toPickerWheelValue: "73")
+        fraction.adjust(toPickerWheelValue: "54")
+        app.buttons["reader.progressGo"].tap()
+        expectation(for: NSPredicate(format: "value == %@", "73.54%"), evaluatedWith: progress)
+        waitForExpectations(timeout: 5)
+        progress.tap()
+        XCTAssertEqual(whole.value as? String, "73")
+        XCTAssertEqual(fraction.value as? String, "54")
+        whole.adjust(toPickerWheelValue: "100")
+        XCTAssertEqual(fraction.value as? String, "00")
+        fraction.swipeUp()
+        XCTAssertEqual(fraction.value as? String, "00")
+        XCTAssertEqual(app.staticTexts["reader.progressPreview"].label, "100.00%")
+        attachScreenshot(app, name: "浅色进度选择 100%")
+        app.buttons["reader.progressGo"].tap()
+        expectation(for: NSPredicate(format: "value == %@", "100.00%"), evaluatedWith: progress)
+        waitForExpectations(timeout: 5)
+        app.buttons["切换主题"].tap()
+        progress.tap()
+        XCTAssertEqual(whole.value as? String, "100")
+        fraction.swipeUp()
+        XCTAssertEqual(fraction.value as? String, "00")
+        attachScreenshot(app, name: "深色进度选择 100%")
+        whole.adjust(toPickerWheelValue: "0")
+        XCTAssertTrue(fraction.isEnabled)
+        XCTAssertEqual(app.staticTexts["reader.progressPreview"].label, "0.00%")
+        app.buttons["reader.progressGo"].tap()
+        expectation(for: NSPredicate(format: "value == %@", "0.00%"), evaluatedWith: progress)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    func testSelectionCopiesOnlyOnRequestAndKeepsFormalProgressAndAutoPagingStopped() {
+        let app = launchApp(scenario: "reading")
+        openFixtureReader(app)
+        let original = app.buttons["reader.progressButton"].value as? String
+        app.buttons["自动翻页"].tap()
+        XCTAssertEqual(app.buttons["自动翻页"].value as? String, "开启")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+        let canvas = app.staticTexts["reader.textCanvas"]
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.08))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.14))
+        let clipboardChanges = UIPasteboard.general.changeCount
+        start.press(forDuration: 0.8, thenDragTo: end)
+        XCTAssertTrue(app.buttons["reader.copySelection"].waitForExistence(timeout: 5))
+        app.buttons["reader.cancelSelection"].tap()
+        XCTAssertEqual(UIPasteboard.general.changeCount, clipboardChanges)
+        showReaderMenu(app)
+        XCTAssertEqual(app.buttons["自动翻页"].value as? String, "关闭")
+        XCTAssertEqual(app.buttons["reader.progressButton"].value as? String, original)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+        start.press(forDuration: 0.8, thenDragTo: end)
+        let copy = app.buttons["reader.copySelection"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let expected = copy.value as? String
+        XCTAssertTrue(expected?.contains("\n") == true)
+        copy.tap()
+        XCTAssertFalse(copy.exists)
+        XCTAssertGreaterThan(UIPasteboard.general.changeCount, clipboardChanges)
+        showReaderMenu(app)
+        XCTAssertEqual(app.buttons["reader.progressButton"].value as? String, original)
+        app.buttons["回到书架"].tap()
+        let book = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "能力验收")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 5))
+        XCTAssertTrue(book.label.contains("暂无阅读记录"))
+        book.tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        XCTAssertFalse(copy.exists)
+    }
+
+    @MainActor
+    private func cancelConfirmation(in app: XCUIApplication) {
+        if app.buttons["取消"].exists {
+            app.buttons["取消"].tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
+        }
+    }
+
+    @MainActor
+    private func attachScreenshot(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     @MainActor
     func testLongPressDragCopySelectionAndCancel() {
         let app = launchApp(scenario: "reading")

@@ -2,19 +2,30 @@ import SwiftUI
 import UIKit
 
 struct ReaderProgressSelection: Equatable {
-    var wholePercent: Int
-    var fractionalPercent: Int
+    private var hundredths: Int
+
+    var wholePercent: Int {
+        get { hundredths / 100 }
+        set {
+            let whole = min(100, max(0, newValue))
+            hundredths = whole * 100 + (whole == 100 ? 0 : fractionalPercent)
+        }
+    }
+
+    var fractionalPercent: Int {
+        get { hundredths % 100 }
+        set {
+            hundredths = wholePercent * 100 + (wholePercent == 100 ? 0 : min(99, max(0, newValue)))
+        }
+    }
 
     init(progress: Double) {
-        let hundredths = min(10_000, max(0, Int((progress * 10_000).rounded())))
-        wholePercent = hundredths / 100
-        fractionalPercent = hundredths % 100
+        let bounded = progress.isFinite ? min(1, max(0, progress)) : 0
+        hundredths = Int((bounded * 10_000).rounded())
     }
 
     var progress: Double {
-        let whole = min(100, max(0, wholePercent))
-        let fraction = whole == 100 ? 0 : min(99, max(0, fractionalPercent))
-        return Double(whole * 100 + fraction) / 10_000
+        Double(hundredths) / 10_000
     }
 }
 
@@ -295,6 +306,7 @@ struct ReaderView: View {
                                  action: { coordinator.toggleAutoPaging(seconds: settings.settings.autoPageSeconds) }) {
                         Image(systemName: coordinator.autoPaging ? "pause.fill" : "play.fill")
                     }.accessibilityLabel("自动翻页")
+                        .accessibilityValue(coordinator.autoPaging ? "开启" : "关闭")
                     XLNavigationIcon(theme: theme, size: 42, foreground: theme.text,
                                      destination: { SettingsView(store: settings) }) { Image(systemName: "gearshape") }
                         .accessibilityLabel("阅读设置")
@@ -466,6 +478,19 @@ private struct ReaderProgressSelectionPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack {
+                Text("目标进度")
+                    .font(.headline)
+                    .foregroundStyle(theme.secondaryText)
+                Spacer()
+                Text(selection.progress, format: .percent.precision(.fractionLength(2)))
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(theme.text)
+                    .accessibilityIdentifier("reader.progressPreview")
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 22)
+
             HStack(spacing: 6) {
                 progressPicker(
                     title: "百分比整数",
@@ -481,11 +506,11 @@ private struct ReaderProgressSelectionPanel: View {
                 progressPicker(
                     title: "百分比小数",
                     selection: $selection.fractionalPercent,
-                    values: Array(0...99),
+                    values: selection.wholePercent == 100 ? [0] : Array(0...99),
                     identifier: "reader.progressFractionPicker"
                 ) { String(format: "%02d", $0) }
                 .disabled(selection.wholePercent == 100)
-                .opacity(selection.wholePercent == 100 ? 0.45 : 1)
+                .accessibilityHint(selection.wholePercent == 100 ? "100% 时小数固定为 00" : "选择百分比的小数部分")
 
                 Text("%")
                     .font(.title2.weight(.semibold))
@@ -493,6 +518,12 @@ private struct ReaderProgressSelectionPanel: View {
             }
             .padding(.horizontal, 28)
             .frame(height: 250)
+
+            Text(selection.wholePercent == 100 ? "小数固定为 00，点击“前往”后跳转" : "点击“前往”后跳转")
+                .font(.footnote)
+                .foregroundStyle(theme.secondaryText)
+                .padding(.horizontal, 28)
+                .padding(.bottom, 8)
 
             Button("前往") {
                 onGo(selection.progress)
@@ -509,9 +540,7 @@ private struct ReaderProgressSelectionPanel: View {
         .background(theme.surface.opacity(0.76), in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
         .contentShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
         .tint(theme.accent)
-        .onChange(of: selection.wholePercent) { _, value in
-            if value == 100 { selection.fractionalPercent = 0 }
-        }
+        .environment(\.colorScheme, theme.colorScheme)
     }
 
     private func progressPicker(
@@ -523,13 +552,14 @@ private struct ReaderProgressSelectionPanel: View {
     ) -> some View {
         Picker(title, selection: selection) {
             ForEach(values, id: \.self) { value in
-                Text(label(value)).tag(value)
+                Text(label(value)).foregroundStyle(theme.text).tag(value)
             }
         }
         .pickerStyle(.wheel)
         .labelsHidden()
         .frame(maxWidth: .infinity, minHeight: 230)
         .clipped()
+        .accessibilityLabel(title)
         .accessibilityIdentifier(identifier)
     }
 }

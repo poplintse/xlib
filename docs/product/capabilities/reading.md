@@ -34,8 +34,8 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 以客户端文档及已知差异为准 |
-| iOS | implemented | 以客户端文档及已知差异为准 |
+| Android | implemented | 进度条显示当前选择的百分比，拖动立即更新，翻页和程序定位后同步；精度、控件和主题规范见客户端文档 |
+| iOS | implemented | 用户确认保留两位小数双滚轮与“前往”定位；后续反馈和主题验收见 [iOS 交互需求](../clients/ios-interaction-requirements.md) |
 | macOS | planned | 仅有基础阅读/书库方向，尚无 target |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 

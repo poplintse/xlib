@@ -2,6 +2,7 @@
 
 - [Android](android.md)：已有原生阅读客户端。
 - [iOS](ios.md)：已有原生阅读客户端。
+- [iOS 阅读交互需求](ios-interaction-requirements.md)：书架手势、进度调整及页内选文的已有实现、后续待办和验收条件。
 - [macOS](macos.md)：规划中，无应用 target。
 - [Backend](backend.md)：同步服务实现，按同样结构记录提供方职责。
 

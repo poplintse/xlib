@@ -53,7 +53,7 @@ export class ProgressRepository {
 
   async count(userId: string): Promise<number> {
     const currentCountResult = await this.sql.query<{ count: string }>(
-      "select count(*) as count from reading_progress where user_id = $1",
+      "select (select count(*) from reading_progress where user_id = $1) + (select count(*) from document_progress where user_id = $1) as count",
       [userId],
     );
     return Number(currentCountResult.rows[0]?.count ?? "0");
@@ -104,6 +104,10 @@ export class ProgressRepository {
   }
 
   async deleteBook(userId: string, book: ProgressBookKey): Promise<void> {
+    await this.sql.query(
+      "delete from document_progress where user_id = $1 and book_hash = decode($2, 'hex') and file_size = $3",
+      [userId, book.bookHash, String(book.fileSize)],
+    );
     await this.sql.query(
       "delete from reading_progress where user_id = $1 and book_hash = decode($2, 'hex') and file_size = $3",
       [userId, book.bookHash, String(book.fileSize)],

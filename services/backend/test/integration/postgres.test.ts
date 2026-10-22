@@ -9,6 +9,7 @@ import { ProgressRepository } from "../../src/progress-repository.js";
 import { effectiveCandidate } from "../../src/arbitration.js";
 import { Database } from "../../src/database.js";
 import { ProgressService } from "../../src/progress-service.js";
+import { DocumentProgressService } from "../../src/document-progress.js";
 import { testConfig } from "../config-fixture.js";
 
 const { Client } = pg;
@@ -64,7 +65,7 @@ integration("PostgreSQL service integration", () => {
     await admin.connect();
     await admin.query(`create schema ${schema}`);
     await admin.query(`set search_path to ${schema}`);
-    for (const name of ["001_initial.sql", "002_require_fixed_sync_schema.sql"]) {
+    for (const name of ["001_initial.sql", "002_require_fixed_sync_schema.sql", "003_document_progress.sql"]) {
       const migration = await readFile(resolve(process.cwd(), `migrations/${name}`), "utf8");
       await admin.query(migration);
     }
@@ -95,6 +96,37 @@ integration("PostgreSQL service integration", () => {
       await admin.query(`drop schema ${schema} cascade`);
       await admin.end();
     }
+  });
+
+  it("isolates typed formats from TXT v1, arbitrates newer rereading and deletes by exact source identity", async () => {
+    const service = new DocumentProgressService(database);
+    const register = async (platform: "android" | "ios") => {
+      const start = await authService.startSync({ email: "documents@example.com", device: {
+        deviceId: randomUUID(), deviceName: "A valid device name longer than twenty characters", platform, appVersion: "0.12.0",
+      } });
+      return authService.authenticate(`Bearer ${start.token}`, start.device.deviceId);
+    };
+    const android = await register("android"), ios = await register("ios");
+    const key = { bookHash: "e".repeat(64), fileSize: 1024 };
+    const time = Date.now() - 5000;
+    const first = { ...key, locator: { format: "pdf" as const, version: 1 as const, page: 8, pageCount: 10, y: 0 }, readAtMs: time };
+    expect((await service.sync(android, { items: [first] })).results[0]?.decision).toBe("accepted");
+    expect((await progressService.list(android)).items).toHaveLength(0);
+    const reread = { ...first, locator: { ...first.locator, page: 1 }, readAtMs: time + 1000 };
+    expect((await service.sync(ios, { items: [reread] })).results[0]?.state.locator).toEqual(reread.locator);
+    expect((await service.sync(android, { items: [first] })).results[0]?.decision).toBe("server_kept");
+    expect((await service.sync(ios, { items: [reread] })).results[0]?.decision).toBe("unchanged");
+    expect((await service.get(android, key)).items[0]?.device.deviceName.length).toBeGreaterThan(20);
+    const other = { ...key, fileSize: 2048 };
+    await service.sync(android, { items: [{ ...reread, ...other }] });
+    await progressService.deleteBook(android, key);
+    await progressService.deleteBook(android, key);
+    expect((await service.get(ios, key)).items).toHaveLength(0);
+    expect((await service.get(ios, other)).items).toHaveLength(1);
+    const epub = { ...key, bookHash: "d".repeat(64), locator: { format: "epub" as const, version: 1 as const,
+      resource: "OEBPS/chapter.xhtml", spineIndex: 0, spineCount: 2, textOffset: 20, textLength: 40 }, readAtMs: time };
+    expect((await service.sync(android, { items: [epub] })).results[0]?.state.progress).toBe(.25);
+    expect((await service.get(ios, key)).items).toHaveLength(0);
   });
 
   it("creates a fixed token, restores the same token, and registers a new device", async () => {

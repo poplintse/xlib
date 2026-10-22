@@ -1,26 +1,26 @@
 # 当前实现与验收状态
 
-更新：2026-09-23。本文记录当前工作树和已核实发布状态；产品规则以 [docs/product](product/README.md) 为准。
+当前开发版本与需求计划更新：2026-10-21；下文 P5–P8 验收证据保留原范围。本文记录当前工作树和已核实发布状态；产品规则以 [docs/product](product/README.md) 为准。
 
 ## 组件与版本
 
 | 组件 | 当前源码 | 状态依据 |
 |---|---|---|
-| Android | 0.11.0 / build 69 | [version.properties](../apps/android/version.properties) |
-| iOS | 0.11.0 / build 45 | [Xcode 配置](../apps/ios/XLibReader.xcodeproj/project.pbxproj) |
+| Android | 0.12.0；build 以源码为准 | [version.properties](../apps/android/version.properties) |
+| iOS | 0.12.0；build 以源码为准 | [Xcode 配置](../apps/ios/XLibReader.xcodeproj/project.pbxproj) |
 | Backend | 0.10.0 | [package.json](../services/backend/package.json) |
 | macOS | 无构建目标 | planned，仅项目约束 |
 
-[当前 0.11.0 清单](../releases/0.11.0.yaml) 状态是 draft；0.10.0 清单是 released/tagged 的 SQLite 强制迁移基线。0.11.0 不包含 legacy migrator，只允许从 0.10.0 直接升级。API 对外路径仍为 v1，Backend 组件保持 0.10.0。
+当前开发检查使用 [0.12.0 draft 清单](../releases/0.12.0.yaml)，需求统一归入 [0.13.0 计划](product/plans/0.13.0.md)。开发期间保持客户端版本名 0.12.0，各客户端完成对应范围并验收后才改为 0.13.0；本次不提前改号或发布。0.11.0 草稿保留，0.10.0 仍是 released/tagged 的 SQLite 强制迁移基线；旧 migrator 退役政策不变。TXT API 保持 v1，工作区新增 PDF/EPUB v2 类型化进度协议；Backend 组件保持 0.10.0，未部署。
 
 ## 当前产品能力与接口
 
-- 9 项 active 能力、2 项 candidate（自动翻页、正文复制），各端状态见 [矩阵](product/matrix/capability-matrix.md)。用户已确认的规则集中于能力文件，决策解释理由。
+- 12 项 active 能力、1 项 candidate（自动翻页）；其中 PDF/EPUB 已有 Android/iOS 实现及模拟器和真实隔离 PostgreSQL 接续测试，性能与发布验收待完成。用户已确认 Android 先行、先 PDF 后 EPUB，密码输入与搜索/书签/复制/阅读进度同步纳入 0.13.0，Android 验证后再实施 iOS；范围见 [多格式阅读需求](product/multi-format-reading.md)。各端状态见 [矩阵](product/matrix/capability-matrix.md)，用户已确认的规则集中于能力文件，决策解释理由。
 - 旧同步长文中的 offset 优先算法、手动应用配置要求、全量删除及身份删除说明已移除；保留稳定文件入口及有用的平台实现细节。
 - 后端与 OpenAPI 新增 `DELETE /v1/progress/{bookHash}/{fileSize}`，只删除认证身份下指定文件的进度，不存在记录也返回 204。
 - 旧的全量进度清空与身份删除路由、服务方法已移除。两端传输层改为 deleteBookProgress；旧全量删除协调器方法及未被调用的 Android 确认方法已删除。初次盘点将这个 Android 方法误计为用户入口，此处纠正。
 - Android/iOS 均已补齐单书删除用户入口、在途上传排序及阅读会话暂停；0.11.0 真实服务与跨设备行为由用户确认通过。
-- 根检查、CI 默认清单和发布回归夹具已切换到 0.11.0，匹配当前移动端源码版本。Android/iOS 构建自动递增 build 号，只有显式传入不同 `VERSION` 时更新组件版本名；Backend 仅在显式传入 `VERSION` 时更新 package 版本。检查入口在构建前后校验版本名；CI 缺少清单时失败，不再跳过。
+- 根检查与默认清单已切换到开发用 0.12.0，匹配当前移动端源码版本；历史 0.11.0 退役策略回归使用独立版本夹具，不随开发版本变化而失效。Android/iOS 构建自动递增 build 号，只有显式传入不同 `VERSION` 时更新组件版本名；Backend 仅在显式传入 `VERSION` 时更新 package 版本。检查入口在构建前后校验版本名；CI 缺少清单时失败，开发检查允许 build 号前进，正式发布仍严格匹配最终 build。
 
 ## 已确认能力的实现
 
@@ -38,7 +38,7 @@
 
 ## 尚未作产品决定
 
-正文复制和自动翻页是否成为正式跨端可选能力；Android 批量导入上限、字节去重与起搜前选择书首是否形成共同规则；历史导入伪阅读时间如何处理；章节识别的一致性验收；空文件、重复导入和历史重复书签处理；大文件量化指标；新客户端同步范围；更强认证方案。它们是未明确范围，不作为已确认需求，也不应按某个已有客户端自行补全。
+自动翻页是否成为正式跨端可选能力；Android 批量导入上限、字节去重与起搜前选择书首是否形成共同规则；历史导入伪阅读时间如何处理；章节识别的一致性验收；空文件、重复导入和历史重复书签处理；大文件量化指标；新客户端同步范围；更强认证方案。它们是未明确范围，不作为已确认需求，也不应按某个已有客户端自行补全。
 
 ## 验证
 
@@ -64,7 +64,7 @@ P6 阶段的 Android 167 项单元测试和 iOS Simulator 87 项单元测试全�
 
 P7.3 已删除一次性 legacy parser、旧模型及 `0.9.0 → 当前工作区` 安装覆盖脚本。0.11.0 draft 清单声明 `contains_legacy_migrator: false`、`minimum_direct_from: 0.10.0`、`required_intermediate: 0.10.0`；未经过 0.10.0 的设备不能直接升级。用户已确认 Android 0.10.0 完成真机测试和发布；P7 阶段的 iOS Simulator/构建/单元测试不表述为真机分发证据，之后 P8 的 iOS 真机发布链与实际渠道版本下限由用户另行确认通过。
 
-本轮没有新增 Capability，没有修改同步 API、认证、服务端 PostgreSQL Schema 或跨设备业务规则。0.11.0 尚未由本任务发布、tag 或 push；实际分发版本下限由用户确认已落实。
+此前 0.11.0 存储清理没有新增 Capability 或修改 API；当前 0.13 开发已新增 v2 定位协议及 PostgreSQL 003 迁移，保留原认证和时间裁决语义。0.11.0 尚未由本任务发布、tag 或 push；实际分发版本下限由用户确认已落实。
 
 ### P8：系统验收与维护（完成）
 
@@ -83,3 +83,7 @@ iOS 0.11.0/build 45 已在 iPhone 15 Pro Max/iOS 26.5.2 上完成 Release 自动
 `make check-p8-performance-record` 已通过并生成 median/p95 报告；最终 `make check-alpha` 也已通过，包含 Backend/PostgreSQL 17 的 71 项测试、AppleShared 3 项、Android 170 项及 lint/build、iOS 89 项单元测试和 11 项正常 UI 测试，以及契约、安全扫描、发布清单和版本不可变检查。P8 的 18 项真机性能测试为独立 opt-in 套件，普通 Simulator 门禁会明确跳过。自动采集、证据边界和可重复命令见 [P8 验收记录](architecture/p8-system-validation.md)。本阶段没有发布、tag、push、部署或商店上传。
 
 P0–P4 与早期版本的逐轮测试记录由 Git 历史保留；当前验收以本文件上述结果、[重构计划](refactoring-plan.md)及[P8 验收记录](architecture/p8-system-validation.md)为准。
+
+## 0.13 当前开发证据（2026-10-21）
+
+双端多格式实现、测试结果及剩余验收边界见 [0.13 开发验证记录](product/plans/0.13.0-validation.md)。客户端仍为 0.12.0，源码保留未提交；没有发布、部署、tag 或 push。

@@ -1,19 +1,21 @@
-# iOS 阅读交互待办与验收
+# iOS 阅读交互需求与验收
 
-本文件定义下一步 iOS 对已有能力的交互完善范围。用户要求在 Android 本轮修改后整理需求，供 iOS 后续实施；本轮只整理文档。业务定义以 [CAP-LIBRARY](../capabilities/library.md)、[CAP-READING](../capabilities/reading.md)、[CAP-TEXT-COPY](../capabilities/text-copy.md) 为准。Android 实现用作行为参考，iOS 保留原生布局、控件和导航。
+本文件定义 iOS 对已有能力的交互完善范围。业务定义以 [CAP-LIBRARY](../capabilities/library.md)、[CAP-READING](../capabilities/reading.md)、[CAP-TEXT-COPY](../capabilities/text-copy.md) 为准。Android 实现用作行为参考，iOS 保留原生布局、控件和导航。
+
+交付归入 [0.13.0 计划 R013-06](../plans/0.13.0.md)，开发与验收期间保持 0.12.0。提交 91009df 已包含书架原生长按删除、双滚轮反馈及选区清理实现；2026-10-22 已逐项运行模拟器界面回归，结果见 [iOS 完成记录](../plans/0.13.0-ios-validation.md)。真机体验和性能验收另行完成。
 
 ## 范围与分类
 
-审查范围为最近三项功能提交 `17276cd`、`610ec0d`、`8bab636` 及当前工作区，而非仅最后一个提交。工作区只发现 Android 构建号变化，没有额外用户行为。
+实现证据包含 Android 提交 `17276cd`、`610ec0d`、`8bab636` 与 iOS 提交 `91009df`，不以单个最后提交判断范围。
 
 | 需求 | Capability Classification | Android 当前实现 | iOS 当前状态与下一步 |
 |---|---|---|---|
-| 书架手势区分及长按删除入口 | A. Existing Product Capability：CAP-LIBRARY；手势与按钮组织属 F. Implementation Detail | 左滑编辑/删除，右滑或点击展开卡片收起；纵滑不触发点击或长按；长按显示删除按钮，再确认删除 | 已有原生侧滑编辑/删除与确认；未发现书架长按入口。计划补长按入口并验证手势互斥 |
-| 阅读位置调整反馈 | A. Existing Product Capability：CAP-READING；百分比精度与控件属 F. Implementation Detail | 0–100% 进度条；当前选择值一位小数，随拖动即时更新，程序更新同步；浅深主题均可辨识 | 保留两位小数双滚轮及“前往”，用户已确认；完善选择反馈和主题可见性 |
-| 页内持续拖动选文 | C. Candidate Capability：CAP-TEXT-COPY；长按、锚点和浮层属 F. Implementation Detail | 长按词语后不松手可双向扩选，回到原词恢复初始选区，松手后显示操作浮层 | 已有相应实现与单元/UI 测试源码，后续先验收，发现缺口再修复，避免重复开发 |
+| 书架手势区分及长按删除入口 | A. Existing Product Capability：CAP-LIBRARY；手势与按钮组织属 F. Implementation Detail | 左滑编辑/删除，右滑或点击展开卡片收起；纵滑不触发点击或长按；长按显示删除按钮，再确认删除 | 原生侧滑、长按删除、取消/确认、管理模式及手势互斥的 UI 回归通过 |
+| 阅读位置调整反馈 | A. Existing Product Capability：CAP-READING；百分比精度与控件属 F. Implementation Detail | 0–100% 进度条；当前选择值一位小数，随拖动即时更新，程序更新同步；浅深主题均可辨识 | 保留两位小数双滚轮及“前往”；实时预览、确认保存、重开恢复和既有设置 UI 回归通过 |
+| 页内持续拖动选文 | D. Shared Optional Capability：CAP-TEXT-COPY；长按、锚点和浮层属 F. Implementation Detail | 长按词语后不松手可双向扩选，回到原词恢复初始选区，松手后显示操作浮层 | 持续拖动、主动复制/取消、剪贴板及正式进度隔离的单元和 UI 回归通过 |
 | 构建号递增 | F. Implementation Detail | 客户端构建时递增，版本名称仅显式 VERSION 改变 | 构建脚本已有相同策略，不属于本次 iOS 产品交互待办 |
 
-不新增 Product Capability，不将通用触摸操作虚构为平台专属 Feature。正文复制保持 candidate：双端实现是重新评估的依据，正式跨端交付承诺仍需产品决定。
+不新增 Product Capability，不将通用触摸操作虚构为平台专属 Feature。正文复制已根据用户明确的 0.13.0 多格式交付承诺升为 active Shared Optional，见 [Decision 0017](../decisions/0017-multi-format-release-scope.md)，并非由双端代码自动升格。本文件的页内交互验收仍为 TXT 基线，新格式需求见多格式阅读文档。
 
 ## 书架操作
 
@@ -21,7 +23,7 @@
 
 - 正常点击书籍打开阅读；纵向滚动仅滚动，不打开书籍、不误触长按。
 - 侧滑保留已有编辑和删除入口；操作区域展开后，点击卡片正文先收起操作，不误打开书籍。右滑可收起已展开操作。
-- 增加单书长按入口，提供明确的删除操作。长按结束不打开书籍，也不直接删除。
+- 单书长按入口提供明确的删除操作。长按结束不打开书籍，也不直接删除。
 - 选择删除后确认目标书和本地删除范围；取消保留 TXT、书库记录、阅读位置、目录及书签。确认后沿用现有本地删除链路，不调用云端进度删除接口。
 - 取消或离开书架不遗留待执行手势。管理模式保留原有勾选/批量删除；若界面呈现导入中项目，该项目不提供打开、编辑、删除或管理勾选。
 
@@ -61,7 +63,7 @@ Android 的半菜单宽度吸附、右侧 48dp 按钮和动画时长仅是端内
 
 ### 验收条件
 
-核验中文、英文、跨行、emoji/组合字符、双向拖动、回到初始词、端点交叉保护、复制后粘贴原文一致、取消和退出。验证选择期间不翻页、不产生正式进度事件，取消后恢复正常操作。已有 `testCopySelectionExtendsBothDirectionsWithoutSplittingEmoji` 与 `testLongPressDragCopySelectionAndCancel` 作为起点；测试源码存在不等于本次已执行或已获真机验收。
+核验中文、英文、跨行、emoji/组合字符、双向拖动、回到初始词、端点交叉保护、复制后粘贴原文一致、取消和退出。验证选择期间不翻页、不产生正式进度事件，取消后恢复正常操作。`testCopySelectionExtendsBothDirectionsWithoutSplittingEmoji`、`testLongPressDragCopySelectionAndCancel` 及相关回归已在本次运行通过；模拟器结果不等于真机验收。
 
 ## 影响与契约
 

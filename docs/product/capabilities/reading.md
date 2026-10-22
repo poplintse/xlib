@@ -6,7 +6,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Purpose
 
-无需网络即可阅读 TXT，并可靠恢复阅读位置。
+无需网络即可阅读已支持格式的书籍和文档，并可靠恢复阅读位置。当前实现基线为 TXT；PDF/EPUB 扩展分别由对应格式能力定义。
 
 ## Business Behavior
 
@@ -14,15 +14,15 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-原始文件绝对字节 offset 为位置真值；百分比只用于展示和粗跳转。同步不可成为本地阅读前提；排版变化不得将进度解释为字符索引。
+位置真值按格式定义，百分比只用于展示和粗跳转。TXT 沿用原始文件绝对字节 offset；PDF 使用页面定位，EPUB 使用正文内容定位，分别见 [CAP-PDF-READING](pdf-reading.md) 和 [CAP-EPUB-READING](epub-reading.md)。同步不可成为本地阅读前提；排版变化不能让内容位置失效，不得把文件字节、字符索引或动态页号混为同一种定位。
 
 ## Data
 
-文件大小、编码、正式 offset、更新时间；显示百分比由 offset 派生。
+文档格式、正式位置与真实阅读时间；TXT 包含文件大小、编码和 offset，百分比由 offset/fileSize 派生。新格式的定位与派生展示见各格式能力，不把显示百分比作为唯一持久化位置。
 
 ## API / Contract
 
-与 CAP-PROGRESS-SYNC 共用位置意义；本地阅读不需要 HTTP。
+本地阅读不需要 HTTP。当前 CAP-PROGRESS-SYNC v1 仅承接 TXT 位置意义，新格式位置不能直接装入 offset。PDF/EPUB 进度同步已确认纳入 0.13.0，定位协议与版本、旧 TXT 兼容仍需在实施前定义，见 CAP-PROGRESS-SYNC。
 
 HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述不复制 Schema。
 
@@ -50,4 +50,4 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 ## Related Capabilities
 
-CAP-LIBRARY、CAP-PROGRESS-SYNC，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。
+CAP-LIBRARY、CAP-PDF-READING、CAP-EPUB-READING、CAP-PROGRESS-SYNC，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。本表 implemented 表示共同阅读行为的现有 TXT 基线，新格式覆盖单独列在矩阵。

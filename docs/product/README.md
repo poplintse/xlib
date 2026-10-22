@@ -2,7 +2,11 @@
 
 ## Product Overview
 
-XLib 帮助用户导入本地 TXT、离线阅读和精确恢复阅读位置，并可选择在设备间同步阅读进度。正文、书名和本地路径不上传。当前有 Android、iOS 和 Backend；macOS 已规划但无构建目标，Web、Windows 尚未立项。
+XLib 帮助用户管理本地书籍与文档、离线阅读和恢复阅读位置。当前已实现 TXT 阅读及可选的 TXT 跨设备进度同步；PDF、EPUB 阅读已进入产品计划，采用 Android 先行、验证后再实施 iOS，尚未实现。正文、书名和本地路径不上传。当前有 Android、iOS 和 Backend；macOS 已规划但无构建目标，Web、Windows 尚未立项。
+
+已确认先 PDF 后 EPUB，密码 PDF 提示输入；PDF/EPUB 的搜索、书签、复制与阅读进度同步均纳入 0.13.0。格式定位、受限文本、密码流程、验收及其余待决项见 [PDF / EPUB 阅读需求](multi-format-reading.md)。这些范围来自明确产品决定，不由某客户端实现自动传播。
+
+当前需求归入 [0.13.0 开发目标](plans/0.13.0.md)：开发期间客户端保持 0.12.0，完成对应需求并验收后再升为 0.13.0。未决细化项在计划内跟踪，不自动视为已确认范围。
 
 ## Development Model
 

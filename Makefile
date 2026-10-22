@@ -8,7 +8,7 @@ SHELL := /bin/sh
 	build-macos-debug build-macos-release \
 	build-backend-release prepare-release release-check
 
-RELEASE ?= $(or $(RELEASE_VERSION),0.11.0)
+RELEASE ?= $(or $(RELEASE_VERSION),0.12.0)
 
 help:
 	@printf '%s\n' \

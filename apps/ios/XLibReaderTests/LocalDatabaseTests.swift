@@ -168,6 +168,9 @@ final class LocalDatabaseTests: XCTestCase {
     private func writeLedgerAndDowngrade(fingerprint: String) throws {
         try withRawDatabase { database in
             try execute(database, "INSERT INTO legacy_migrations VALUES('\(LocalDatabase.migrationID)','\(fingerprint)',1,2)")
+            try execute(database, "DROP TABLE document_bookmarks")
+            try execute(database, "DROP TABLE document_positions")
+            try execute(database, "ALTER TABLE books DROP COLUMN format")
             try execute(database, "DROP TABLE legacy_cleanup")
             try execute(database, "PRAGMA user_version=1")
         }

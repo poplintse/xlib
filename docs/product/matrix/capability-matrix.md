@@ -12,18 +12,20 @@
 |---|---|---|---|---|---|---|---|
 | [CAP-LIBRARY](../capabilities/library.md) | active | done | done | planned | not-evaluated | not-evaluated | unsupported |
 | [CAP-READING](../capabilities/reading.md) | active | done | done | planned | not-evaluated | not-evaluated | unsupported |
+| [CAP-PDF-READING](../capabilities/pdf-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-EPUB-READING](../capabilities/epub-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-SEARCH](../capabilities/search.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-TOC](../capabilities/toc.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-BOOKMARK](../capabilities/bookmark.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-READING-PREFERENCES](../capabilities/reading-preferences.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-SYNC-IDENTITY](../capabilities/sync-identity.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
-| [CAP-PROGRESS-SYNC](../capabilities/progress-sync.md) | active | partial | done | not-evaluated | not-evaluated | not-evaluated | done |
+| [CAP-PROGRESS-SYNC](../capabilities/progress-sync.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
 | [CAP-AUTO-PAGING](../capabilities/auto-paging.md) | candidate | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-CLOUD-DATA-CONTROL](../capabilities/cloud-data-control.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
-| [CAP-TEXT-COPY](../capabilities/text-copy.md) | candidate | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-TEXT-COPY](../capabilities/text-copy.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 
 候选能力的 done 仅表示已存在实现，不表示正式产品承诺。Web / Windows 未立项，无对应空客户端文件。Shared Optional 的选择由客户端范围决定。所有 partial 的具体原因见能力及客户端文档。iOS 新导入时间充当阅读时间的问题已修复，历史记录保持原样；0.11.0 双端真机跨设备接续已由用户确认通过，证据范围见 [P8 验收记录](../../architecture/p8-system-validation.md)。Android 批量导入和搜索起点选择属于已有能力扩展，不据此给其他端新增计划。
 
-Android 进度同步的 partial 来自 P1 发现的来源设备长名称响应兼容缺陷，不是新增需求。
+PDF/EPUB 的导入、阅读、密码、搜索、书签、复制和 v2 同步已有双端实现及自动化证据；Backend 已有类型化协议与 PostgreSQL 迁移。Android 长设备名称响应兼容问题已修复。格式阅读保留 partial，表示大文档/代表性真机性能验收仍未完成，不表示缺少本地入口。支持子集、限制、测试和跨端接续结果见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。版本仍为 0.12.0，未发布、未部署。
 
-Android 书架手势、进度条反馈及页内拖动选文的实现分类见 [Android 客户端](../clients/android.md)；下一步 iOS 工作见 [iOS 交互需求](../clients/ios-interaction-requirements.md)。CAP-LIBRARY / CAP-READING 的既有业务范围已实现，后续交互完善不将它们改为 planned 或 unsupported。CAP-TEXT-COPY 的 iOS done 依据实际代码补记，不表示本轮完成了真机验收或 candidate 升格。
+Android 书架手势、进度条反馈及页内拖动选文的实现分类见 [Android 客户端](../clients/android.md)；下一步 iOS 工作见 [iOS 交互需求](../clients/ios-interaction-requirements.md)。CAP-LIBRARY / CAP-READING 的既有业务范围已实现，后续交互完善不将它们改为 planned 或 unsupported。CAP-TEXT-COPY 已因明确交付承诺升为 active，实现状态不表示本版本真机或发布验收完成。

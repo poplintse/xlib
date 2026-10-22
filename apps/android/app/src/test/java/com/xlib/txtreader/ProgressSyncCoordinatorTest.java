@@ -85,6 +85,9 @@ public class ProgressSyncCoordinatorTest {
                 new SyncServerConfig(database), api, "test", () -> 12345L, new SyncExecution());
         coordinator.onForeground();
         await(() -> calls.contains("pull"));
+        // The pull mock records entry before the worker finishes reading token state.
+        // Drain the serial queue before individual tests change its Mockito stubs.
+        refresh();
     }
 
     @After public void stop() {

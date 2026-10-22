@@ -43,6 +43,28 @@ public class ApplicationControllersTest {
         verify(listener, times(2)).publish(argThat(b -> b.updatedAt == 0 && b.offset == 0));
         assertEquals(2, Objects.requireNonNull(dir.list()).length); assertTrue(imports.pending().isEmpty());
     }
+    @Test public void failedDatabasePublicationRemovesOnlyItsUnclaimedFile() throws Exception {
+        Queue worker=new Queue(),ui=new Queue();File dir=temp.newFolder();
+        BookImportController.Listener listener=mock(BookImportController.Listener.class);
+        doThrow(new IllegalStateException("disk full")).when(listener).publish(any());
+        BookImportController<String> imports=importer(dir,worker,ui,listener);
+        imports.importBooks(List.of("one"),List.of());worker.drain();ui.drain();
+        verify(listener).finished(0,0,1);assertEquals(0,java.util.Objects.requireNonNull(dir.list()).length);
+        assertTrue(imports.pending().isEmpty());
+    }
+    @Test public void documentsHaveIndependentBatchLimitAndRejectedCopiesAreRemoved() throws Exception {
+        Queue worker=new Queue(),ui=new Queue();File dir=temp.newFolder();
+        BookImportController.Listener listener=mock(BookImportController.Listener.class);
+        BookImportController<String> imports=new BookImportController<>(dir,new BookImportController.Source<String>(){
+            public String name(String item){return item+".pdf";}
+            public InputStream open(String item){return new ByteArrayInputStream(("%PDF-1.4 "+item).getBytes(StandardCharsets.US_ASCII));}
+            public void validate(File file,String format){assertEquals("pdf",format);}
+        },worker,ui,listener);
+        imports.importBooks(List.of("1","2","3","4","5","6"),List.of());worker.drain();ui.drain();
+        verify(listener).finished(5,0,1);verify(listener).failure(contains("5 本"));
+        assertEquals(5,Objects.requireNonNull(dir.list()).length);
+        for(File file:Objects.requireNonNull(dir.listFiles()))assertFalse(file.getName().endsWith(".tmp"));
+    }
     @Test public void destructionCleansPreparedFilesWithoutUiCallbacks() throws Exception {
         Queue worker = new Queue(), ui = new Queue(); File dir = temp.newFolder();
         BookImportController.Listener listener = mock(BookImportController.Listener.class);

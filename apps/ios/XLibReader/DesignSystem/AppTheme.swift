@@ -36,6 +36,9 @@ struct ReaderSettings: Codable, Equatable, Sendable {
     var turnSensitivity = 0.45
 
     mutating func normalize() {
+        // Early EPUB builds used CSS generic names in this shared TXT/EPUB setting.
+        if fontName == "serif" { fontName = "Songti SC" }
+        if fontName == "monospace" { fontName = "Menlo" }
         fontSize = min(34, max(14, fontSize))
         lineSpacing = min(12, max(0, lineSpacing))
         autoPageSeconds = min(30, max(3, autoPageSeconds))

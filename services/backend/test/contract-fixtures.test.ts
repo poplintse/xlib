@@ -6,6 +6,8 @@ import { decideCandidate, effectiveCandidate, type StoredCandidate } from "../sr
 import { progressSyncSchema, startSyncSchema, type ProgressItemInput, type ProgressSyncInput, type StartSyncInput } from "../src/schemas.js";
 import { buildApp } from "../src/app.js";
 import { AuthService } from "../src/auth-service.js";
+import { DocumentProgressService } from "../src/document-progress.js";
+import { documentSyncSchema } from "../src/document-progress.js";
 import { ProgressService } from "../src/progress-service.js";
 import { testConfig } from "./config-fixture.js";
 
@@ -71,5 +73,27 @@ it("validates actual HTTP response envelopes against OpenAPI", async () => {
     expect(sync).toHaveBeenCalled();
     validate("ProgressSyncResponse", response.json());
     expect(response.json()).toEqual(wire.ProgressSyncResponse);
+  } finally { await app.close(); }
+});
+
+it("validates actual typed progress routes and rejects unsupported versions before storage", async () => {
+  const golden = fixture<{ DocumentProgressSyncRequest: unknown; DocumentProgressState: Awaited<ReturnType<DocumentProgressService["get"]>>["items"][number] }>("wire");
+  const app = await buildApp(testConfig("postgresql://invalid:invalid@127.0.0.1:1/invalid"));
+  try {
+    const denied = await app.inject({ method: "GET", url: `/v2/progress/${golden.DocumentProgressState.bookHash}/${golden.DocumentProgressState.fileSize}` });
+    expect(denied.statusCode).toBe(401);
+    vi.spyOn(AuthService.prototype, "authenticate").mockResolvedValue({ userId: "1", userPublicId: "user",
+      deviceDbId: "2", deviceId: wire.StartSyncRequest.device.deviceId, deviceName: "测试设备", platform: "android" });
+    const sync = vi.spyOn(DocumentProgressService.prototype, "sync").mockResolvedValue({ serverTimeMs: 1700000000000,
+      results: [{ decision: "accepted", timeAdjusted: false, state: golden.DocumentProgressState }] });
+    const request = documentSyncSchema.parse(golden.DocumentProgressSyncRequest);
+    const response = await app.inject({ method: "POST", url: "/v2/progress/sync", payload: request });
+    expect(response.statusCode).toBe(200);
+    expect(sync).toHaveBeenCalledWith(expect.anything(), request);
+    validate("DocumentProgressState", response.json<{results:{state:unknown}[]}>().results[0]?.state);
+    const candidate = request.items[0]!;
+    const invalid = { items: [{ ...candidate, locator: { ...candidate.locator, version: 2 } }] };
+    expect((await app.inject({ method: "POST", url: "/v2/progress/sync", payload: invalid })).statusCode).toBe(422);
+    expect(sync).toHaveBeenCalledTimes(1);
   } finally { await app.close(); }
 });

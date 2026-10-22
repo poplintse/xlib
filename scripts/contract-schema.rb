@@ -4,7 +4,7 @@ require 'yaml'
 require 'json'
 
 class ContractSchema
-  KEYS = %w[$ref type format nullable required properties additionalProperties items minItems maxItems minLength maxLength minimum maximum pattern enum allOf description readOnly].freeze
+  KEYS = %w[$ref type format nullable required properties additionalProperties items minItems maxItems minLength maxLength minimum maximum pattern enum allOf oneOf description readOnly].freeze
   def initialize
     @document = YAML.safe_load(File.read(File.expand_path('../contracts/openapi.yaml', __dir__)), aliases: false)
     @document.fetch('components').fetch('schemas').each_value { |schema| audit(schema) }
@@ -25,6 +25,10 @@ class ContractSchema
     schema.fetch('properties', {}).each_value { |child| audit(child) }
     audit(schema['items']) if schema['items']
     schema.fetch('allOf', []).each { |child| audit(child) }
+    if schema.key?('oneOf')
+      raise 'oneOf requires a nonempty array' unless schema['oneOf'].is_a?(Array) && !schema['oneOf'].empty?
+      schema['oneOf'].each { |child| audit(child) }
+    end
   end
 
   def validate(name, value)
@@ -40,6 +44,17 @@ class ContractSchema
     end
     return if value.nil? && schema['nullable']
     schema.fetch('allOf', []).each { |part| check(part, value, path) }
+    if schema['oneOf']
+      matches = schema['oneOf'].count do |part|
+        begin
+          check(part, value, path)
+          true
+        rescue RuntimeError
+          false
+        end
+      end
+      raise "#{path}: oneOf requires exactly one matching schema" unless matches == 1
+    end
     type = schema['type']
     valid = case type
     when 'object' then value.is_a?(Hash)

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppleShared
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
@@ -26,8 +27,12 @@ struct LibraryView: View {
             }
             .background(theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Book.self) { ReaderView(book: $0, store: store, settings: settings) }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText], allowsMultipleSelection: false) { result in
+            .navigationDestination(for: Book.self) { book in
+                if book.format == "txt" { ReaderView(book: book, store: store, settings: settings) }
+                else { DocumentReaderView(book: book, store: store, settings: settings) }
+            }
+            .onChange(of: path) { _, path in if path.isEmpty { Task { await model.load() } } }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .pdf, .epub], allowsMultipleSelection: false) { result in
                 if case let .success(urls) = result, let url = urls.first { Task { await model.importBook(from: url) } }
                 if case let .failure(error) = result { model.errorMessage = error.localizedDescription }
             }
@@ -75,7 +80,7 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             XLGlassActionGroup {
                 HStack(spacing: 8) {
-                    XLIconButton(theme: theme, action: { importing = true }) { Image(systemName: "plus") }.accessibilityLabel("添加 TXT")
+                    XLIconButton(theme: theme, action: { importing = true }) { Image(systemName: "plus") }.accessibilityLabel("添加书籍")
                     if !model.books.isEmpty {
                         XLIconButton(theme: theme, action: { managing.toggle(); selection.removeAll() }) {
                             Image(systemName: managing ? "checkmark" : "books.vertical")
@@ -105,7 +110,7 @@ struct LibraryView: View {
                             Button(role: .destructive) { confirmation = .deleteBook(book) } label: { Label("删除", systemImage: "trash") }
                             Button { directoryManagementBook = book } label: { Label("目录管理", systemImage: "list.bullet.rectangle") }
                                 .tint(theme.accent)
-                                .disabled(model.tocBusyBookIDs.contains(book.id))
+                                .disabled(book.format != "txt" || model.tocBusyBookIDs.contains(book.id))
                             Button { editingBook = book } label: { Label("编辑", systemImage: "ellipsis") }.tint(Color.rgb(112, 130, 149))
                         }
                 }
@@ -214,9 +219,9 @@ private enum ManagementConfirmation {
     var message: String {
         switch self {
         case .deleteBook(let book):
-            "将删除本机《\(book.title)》及其 TXT 文件、阅读位置、目录和书签，云端阅读进度不受影响。此操作无法撤销。"
+            "将删除本机《\(book.title)》及其原文件、阅读位置、目录和书签，云端阅读进度不受影响。此操作无法撤销。"
         case .deleteBooks(let ids):
-            "将删除 \(ids.count) 本书及其本地 TXT 文件、目录和书签，此操作无法撤销。"
+            "将删除 \(ids.count) 本书及其本地原文件、目录和书签，此操作无法撤销。"
         }
     }
 }
@@ -250,10 +255,10 @@ private struct EmptyLibraryCard: View {
     let importAction: () -> Void
     var body: some View {
         VStack(spacing: 0) {
-            Text("TXT").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.accent)
+            Text("书籍").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.accent)
                 .frame(width: 72, height: 72).background(theme.accentContainer, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             Text("书架还是空的").font(.system(size: 21, weight: .bold)).foregroundStyle(theme.text).padding(.top, 24)
-            Text("从“文件”App 选择 TXT，书籍会安全地保存在本机。")
+            Text("从“文件”App 选择 TXT、PDF 或 EPUB，书籍会安全地保存在本机。")
                 .font(.system(size: 15)).foregroundStyle(theme.secondaryText).multilineTextAlignment(.center).padding(.top, 10).padding(.bottom, 24)
             Button("导入第一本书", action: importAction).buttonStyle(XLPrimaryButtonStyle(theme: theme)).frame(width: 168)
         }
@@ -274,7 +279,7 @@ private struct BookRow: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title2).foregroundStyle(selected ? theme.accent : theme.secondaryText).frame(width: 30)
             }
-            Text("TXT").font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent)
+            Text(book.format.uppercased()).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent)
                 .frame(width: 58, height: 82).background(theme.accentContainer, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 0) {
                 Text(book.title).font(.system(size: 18, weight: .bold)).foregroundStyle(theme.text).lineLimit(1)

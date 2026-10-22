@@ -66,6 +66,15 @@ struct XLibReaderApp: App {
                         try Data(text.utf8).write(to: source)
                         let book = try await store.importBook(from: source)
                         try await store.saveTOC([], for: book)
+                        if scenario == "documents" {
+                            for (key,name) in [("XLIB_UI_PDF","PDF验收.pdf"),("XLIB_UI_EPUB","EPUB验收.epub"),("XLIB_UI_LOCKED_PDF","密码验收.pdf")] {
+                                if let encoded = ProcessInfo.processInfo.environment[key],let bytes = Data(base64Encoded:encoded) {
+                                    let file = root.appending(path:name)
+                                    try bytes.write(to:file)
+                                    _ = try await store.importBook(from:file)
+                                }
+                            }
+                        }
                         if scenario == "library" {
                             try await store.saveProgress(bookID: book.id, offset: 3, updatedAt: Date(timeIntervalSince1970: 1_700_000_000))
                             _ = try await store.addBookmark(bookID: book.id, offset: 3, excerpt: "保留至确认删除")

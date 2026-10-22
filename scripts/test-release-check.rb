@@ -15,7 +15,7 @@ end
 
 Dir.mktmpdir("xlib-release-check-") do |fixture|
   paths = %w[
-    scripts/release-check.sh releases/0.11.0.yaml contracts/openapi.yaml
+    scripts/release-check.sh releases/0.11.0.yaml releases/0.12.0.yaml contracts/openapi.yaml
     docs/architecture/migrator-retirement-plan.json
     apps/android/version.properties apps/ios/XLibReader.xcodeproj/project.pbxproj
     apps/ios/XLibReader/Resources/Info.plist services/backend/package.json
@@ -26,8 +26,20 @@ Dir.mktmpdir("xlib-release-check-") do |fixture|
     FileUtils.cp(File.join(root, path), target)
   end
   script = File.join(fixture, "scripts/release-check.sh")
+  verify.call("default development manifest matches current component version names") do
+    _, status = Open3.capture2e({"RELEASE_VERSION" => nil, "IGNORE_BUILD_NUMBERS" => "1"}, "sh", script)
+    status.success?
+  end
+
+  # Historical retirement-policy cases must not depend on the current app version.
+  # Normalize only disposable copies; retain the live build numbers for drift checks.
+  android_path = File.join(fixture, "apps/android/version.properties")
+  File.write(android_path, File.read(android_path).sub(/^versionName=.+$/, "versionName=0.11.0"))
+  project_path = File.join(fixture, "apps/ios/XLibReader.xcodeproj/project.pbxproj")
+  File.write(project_path, File.read(project_path).gsub(/MARKETING_VERSION = [^;]+;/, "MARKETING_VERSION = 0.11.0;"))
+  fixture_before = paths.to_h { |path| [path, File.binread(File.join(fixture, path))] }
   run = lambda do |environment, *args|
-    output, status = Open3.capture2e({"RELEASE_VERSION" => nil}.merge(environment),
+    output, status = Open3.capture2e({"RELEASE_VERSION" => "0.11.0"}.merge(environment),
                                    "sh", script, *args)
     [status.success?, output]
   end
@@ -87,8 +99,14 @@ Dir.mktmpdir("xlib-release-check-") do |fixture|
   File.write(manifest_path, original)
   verify.call("checking does not rewrite the manifest or component versions") do
     success, = run.call({"IGNORE_BUILD_NUMBERS" => "1"})
-    success && paths.all? { |path| File.binread(File.join(root, path)) == File.binread(File.join(fixture, path)) }
+    success && paths.all? { |path| fixture_before.fetch(path) == File.binread(File.join(fixture, path)) }
   end
+end
+
+verify.call("make check defaults to the development manifest") do
+  output, status = Open3.capture2e({"RELEASE_VERSION" => nil, "RELEASE" => nil},
+                                 "make", "-n", "check", chdir: root)
+  status.success? && output.include?('RELEASE_VERSION="0.12.0"')
 end
 
 %w[check check-alpha].each do |target|

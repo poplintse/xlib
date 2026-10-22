@@ -182,6 +182,91 @@ paths:
           $ref: "#/components/responses/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /v2/progress/{bookHash}/{fileSize}:
+    parameters:
+      - in: path
+        name: bookHash
+        required: true
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
+      - in: path
+        name: fileSize
+        required: true
+        schema: {type: integer, minimum: 1, maximum: 9007199254740991}
+    get:
+      tags: [progress]
+      operationId: getDocumentProgress
+      summary: Get only this PDF or EPUB source file's typed progress; never exposed to TXT v1.
+      security:
+        - SyncToken: []
+          DeviceId: []
+      responses:
+        "200":
+          description: Zero or one matching state. Missing progress is an empty items array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverTimeMs, items]
+                properties:
+                  serverTimeMs: {$ref: '#/components/schemas/TimestampMs'}
+                  items:
+                    type: array
+                    maxItems: 1
+                    items: {$ref: '#/components/schemas/DocumentProgressState'}
+        "401": {$ref: '#/components/responses/ApiError'}
+        "403": {$ref: '#/components/responses/ApiError'}
+        "422": {$ref: '#/components/responses/ApiError'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [progress]
+      operationId: deleteDocumentProgress
+      summary: Delete this source file's progress in both protocol namespaces; idempotent and identity scoped.
+      security:
+        - SyncToken: []
+          DeviceId: []
+      responses:
+        "204": {description: Deleted or already absent.}
+        "401": {$ref: '#/components/responses/ApiError'}
+        "403": {$ref: '#/components/responses/ApiError'}
+        "422": {$ref: '#/components/responses/ApiError'}
+        "429": {$ref: '#/components/responses/RateLimited'}
+  /v2/progress/sync:
+    post:
+      tags: [progress]
+      operationId: syncDocumentProgress
+      summary: Synchronize PDF/EPUB typed positions using reading time and the existing device tie break.
+      security:
+        - SyncToken: []
+          DeviceId: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentProgressSyncRequest'}
+      responses:
+        "200":
+          description: Decisions in input order; unknown format/version and malformed positions are rejected atomically.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverTimeMs, results]
+                properties:
+                  serverTimeMs: {$ref: '#/components/schemas/TimestampMs'}
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [decision, timeAdjusted, state]
+                      properties:
+                        decision: {type: string, enum: [accepted, server_kept, unchanged]}
+                        timeAdjusted: {type: boolean}
+                        state: {$ref: '#/components/schemas/DocumentProgressState'}
+        "401": {$ref: '#/components/responses/ApiError'}
+        "403": {$ref: '#/components/responses/ApiError'}
+        "413": {$ref: '#/components/responses/ApiError'}
+        "422": {$ref: '#/components/responses/ApiError'}
+        "429": {$ref: '#/components/responses/RateLimited'}
   /health:
     get:
       tags: [operations]
@@ -269,6 +354,65 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
   schemas:
+    PdfLocator:
+      type: object
+      additionalProperties: false
+      required: [format, version, page, pageCount, y]
+      description: Zero-based page less than pageCount; y is a normalized top-origin page anchor rounded to six decimals.
+      properties:
+        format: {type: string, enum: [pdf]}
+        version: {type: integer, enum: [1]}
+        page: {type: integer, minimum: 0, maximum: 99999}
+        pageCount: {type: integer, minimum: 1, maximum: 100000}
+        y: {type: number, minimum: 0, maximum: 1}
+    EpubLocator:
+      type: object
+      additionalProperties: false
+      required: [format, version, resource, spineIndex, spineCount, textOffset, textLength]
+      description: Resource is a decoded normalized ZIP path. UTF-16 textOffset is at most textLength; spineIndex is less than spineCount. See local storage contract for text mapping.
+      properties:
+        format: {type: string, enum: [epub]}
+        version: {type: integer, enum: [1]}
+        resource: {type: string, minLength: 1, maxLength: 1024}
+        spineIndex: {type: integer, minimum: 0, maximum: 9999}
+        spineCount: {type: integer, minimum: 1, maximum: 10000}
+        textOffset: {type: integer, minimum: 0, maximum: 2147483647}
+        textLength: {type: integer, minimum: 0, maximum: 2147483647}
+    DocumentLocator:
+      oneOf:
+        - {$ref: '#/components/schemas/PdfLocator'}
+        - {$ref: '#/components/schemas/EpubLocator'}
+    DocumentProgressCandidate:
+      type: object
+      additionalProperties: false
+      required: [bookHash, fileSize, locator, readAtMs]
+      properties:
+        bookHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        fileSize: {type: integer, minimum: 1, maximum: 9007199254740991}
+        locator: {$ref: '#/components/schemas/DocumentLocator'}
+        readAtMs: {$ref: '#/components/schemas/TimestampMs'}
+    DocumentProgressSyncRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Unique source-file identities within each batch.
+          items: {$ref: '#/components/schemas/DocumentProgressCandidate'}
+    DocumentProgressState:
+      type: object
+      required: [bookHash, fileSize, locator, progress, readAtMs, version, device]
+      properties:
+        bookHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        fileSize: {type: integer, minimum: 1, maximum: 9007199254740991}
+        locator: {$ref: '#/components/schemas/DocumentLocator'}
+        progress: {type: number, minimum: 0, maximum: 1}
+        readAtMs: {$ref: '#/components/schemas/TimestampMs'}
+        version: {type: string, minLength: 1}
+        device: {$ref: '#/components/schemas/DeviceSummary'}
     Platform:
       type: string
       enum: [ios, android]

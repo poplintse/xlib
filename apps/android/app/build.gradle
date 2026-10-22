@@ -43,6 +43,7 @@ android {
         applicationId "com.xlib.txtreader"
         minSdk 23
         targetSdk 35
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         versionCode currentCode
         versionName currentName
     }
@@ -60,6 +61,11 @@ android {
 
     sourceSets {
         test.resources.srcDir rootProject.file("../../contracts/fixtures")
+        androidTest.assets.srcDir rootProject.file("../../contracts/fixtures")
+        // Large fixtures are opt-in test inputs, never shipped in the application.
+        if (project.hasProperty("documentPerfFixtures")) {
+            androidTest.assets.srcDir file(project.property("documentPerfFixtures"))
+        }
     }
 
     testOptions {
@@ -79,7 +85,10 @@ android {
 }
 
 dependencies {
+    implementation "com.tom-roush:pdfbox-android:2.0.27.0"
     implementation "com.ibm.icu:icu4j:76.1"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.json:json:20240303"
     testImplementation "org.mockito:mockito-core:5.14.2"

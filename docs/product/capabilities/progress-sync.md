@@ -6,7 +6,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Purpose
 
-在拥有同一 TXT 的设备间继续阅读，仅交换进度。
+在拥有同一源文档的设备间继续阅读，仅交换进度；当前实现 TXT，0.13.0 扩展 PDF/EPUB。
 
 ## Business Behavior
 
@@ -14,9 +14,11 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-文件身份为完整文件 SHA-256 + fileSize。按用户确认的 [Decision 0002](../decisions/0002-latest-reading-time-wins.md)，readAtMs 更新的状态优先，即使其 offset 更小；offset 仍是精确位置真值。时间相同沿用现有确定性裁决。
+当前 v1 定位契约与实现为 TXT；用户已确认 PDF/EPUB 进度同步纳入 0.13.0，双端和 Backend 待实施。页面/内容位置不可伪装成 byte offset，必须先明确类型化定位协议、版本、进度展示及旧客户端隔离策略，见 [多格式阅读需求](../multi-format-reading.md)。密码文档各端分别解锁，可定位后才开始阅读前比较；密码不参与同步。
 
-每次跳转提示必须同时展示本地“当前阅读进度 xx%”和远端目标进度，当前值取提示时保留的本地阅读位置；用户确认后才能跳转。百分比由 offset / fileSize 派生，与阅读界面精度一致；平台自行选择布局。实现缺口见 Client Implementations。
+文件身份为完整文件 SHA-256 + fileSize。按用户确认的 [Decision 0002](../decisions/0002-latest-reading-time-wins.md)，readAtMs 更新的状态优先，即使阅读位置更靠前；TXT offset、PDF 页面/页内锚点、EPUB 正文资源/内容锚点分别是位置真值，不以百分比比较新旧。时间相同沿用现有确定性裁决。
+
+每次跳转提示必须同时展示本地“当前阅读进度 xx%”和远端目标进度，当前值取提示时保留的本地阅读位置；用户确认后才能跳转。TXT 百分比由 offset / fileSize 派生；PDF/EPUB 根据共享格式定位规范派生，不按二进制文件大小换算，与阅读界面精度一致；平台自行选择布局。实现缺口见 Client Implementations。
 
 正式阅读后，实际改变位置的翻页或主动跳转才更新 readAtMs；仅打开、拉取、周期上传、原地停留和搜索临时阅读不更新。接受远端跳转保留远端时间；选择不跳转保留本地原时间，阶段切换不刷新时间。
 
@@ -26,13 +28,15 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Data
 
-文件哈希、大小、offset、readAtMs、云端版本和来源设备；不上传正文、书名、路径、目录、书签或偏好。
+文件哈希、大小、格式与定位版本、对应格式位置、readAtMs、云端版本和来源设备；当前 TXT wire 仍只有 offset 等现行字段。百分比为定位的派生展示。不得上传正文、书名、路径、目录、书签、搜索结果、选区、密码或偏好。
 
 ## API / Contract
 
-GET /v1/progress 为 pull-only；POST /v1/progress/sync 为 1–100 条且 bookKey 不重复。0 <= offset <= fileSize，fileSize > 0；结果返回 accepted/server_kept/unchanged 和最终状态。
+**当前已实现的 TXT v1**：GET /v1/progress 为 pull-only；POST /v1/progress/sync 为 1–100 条且 bookKey 不重复。0 <= offset <= fileSize，fileSize > 0；结果返回 accepted/server_kept/unchanged 和最终状态。
 
-HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述不复制 Schema。
+**0.13.0 待实施扩展**：支持格式、定位版本及可跨客户端解释的位置，明确百分比派生语义；保留 TXT v1 读写兼容和身份隔离，旧客户端不能接收不可解释的新格式定位。未知版本、格式不匹配、越界或无法应用的位置保留本地状态并明确失败，不能回落为 0% 或 TXT offset。单书云端删除继续按同一源文件身份隔离，暂停/重开规则不变。
+
+该扩展须协同更新 OpenAPI、API 文档、Backend PostgreSQL Schema/校验/裁决、双端缓存/实现及兼容测试；本轮只定需求，未创建新接口或修改现有 wire。HTTP 当前字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准。
 
 ## Edge Cases
 
@@ -42,15 +46,17 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | partial | 正式阅读阶段门控、时间优先、双进度、恢复先比较、仅活动书籍上传；导入/缺失时间为未知且不上传，旧阅读会话响应隔离；指定真机接续流程已由用户确认，来源设备名称超过 20 字符时仍拒绝合法响应，见 Android 文档 |
-| iOS | implemented | 阶段门控、双进度及活动书籍上传；新导入时间为 0 且禁止未知时间上传，先比较远端再选择；指定真机接续流程已由用户确认 |
-| Backend | implemented | 时间优先裁决已有；客户端阅读阶段需各端保证 |
+| Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| Backend | implemented | TXT v1 隔离；v2 类型化定位、PostgreSQL 003 迁移、时间裁决和身份级删除；真实隔离 PostgreSQL 及 HTTPS 客户端互通通过，未部署 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
 
 Android/iOS 均已补齐双进度提示；0.11.0 指定双端真机跨设备接续流程由用户确认通过，未提供逐项脱敏运行日志，见 [P8 验收记录](../../architecture/p8-system-validation.md)。
 
 ## Source
+
+- 用户确认先 PDF，密码输入及 PDF/EPUB 搜索/书签/复制/同步纳入 0.13.0；见 [Decision 0017](../decisions/0017-multi-format-release-scope.md)。
 
 - [docs/DECISIONS.md](../../../docs/DECISIONS.md)
 - [contracts/openapi.yaml](../../../contracts/openapi.yaml)
@@ -62,3 +68,5 @@ Android/iOS 均已补齐双进度提示；0.11.0 指定双端真机跨设备接�
 ## Related Capabilities
 
 CAP-READING、CAP-SYNC-IDENTITY，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。
+
+2026-10-21 开发实现及验证证据：[0.13 开发验证记录](../plans/0.13.0-validation.md)。实现状态不表示发布或真机性能验收。

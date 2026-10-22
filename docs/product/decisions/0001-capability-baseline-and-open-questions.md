@@ -30,4 +30,4 @@
 | 书签 | [0008](0008-bookmark-position-uniqueness.md) 同位置唯一；[0009](0009-delete-individual-bookmark.md) 单条删除 | Android/iOS 已补齐去重及单条删除，iOS 重复提示已接入页面 |
 | 云端删除 | [0010](0010-delete-cloud-progress-per-book.md) 仅单书，删除后会话暂停；[0011](0011-no-sync-identity-deletion.md) 不提供身份删除 | Android/iOS 入口、串行删除及会话暂停/重开恢复已实现 |
 
-具体证据在各能力 Source 与客户端文档，完整缺口和检查状态只在 [CURRENT](../../CURRENT.md) 汇总。尚未明确的是正文复制与自动翻页跨端范围、批量导入与搜索起点选择的共同范围、章节一致性、空文件/重复导入/历史重复书签处理、量化性能目标、新端同步范围及更强认证方案。
+具体证据在各能力 Source 与客户端文档，完整缺口和检查状态只在 [CURRENT](../../CURRENT.md) 汇总。正文复制已在 [Decision 0017](0017-multi-format-release-scope.md) 根据用户明确交付要求升为正式可选能力。尚未明确的是自动翻页跨端范围、批量导入与搜索起点选择的共同范围、章节一致性、空文件/重复导入/历史重复书签处理、量化性能目标、新端同步范围及更强认证方案。

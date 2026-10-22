@@ -20,7 +20,7 @@ import java.util.Set;
 /** The only Android SQLite boundary. Business code uses typed methods, never SQL. */
 final class LocalDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xlib.db";
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
     private static final String LEGACY_MIGRATION = "android-shared-preferences-v1";
     private static final String[] LEGACY_PREFERENCE_KEYS = {
             "books", "bookmarks", "auto_toc", "app_theme", "keep_screen_on",
@@ -94,14 +94,94 @@ final class LocalDatabase extends SQLiteOpenHelper {
         db.execSQL("create table legacy_migrations (migration_id text primary key, source_fingerprint text not null, "
                 + "completed_at_ms integer not null, imported_rows integer not null)");
         createLegacyCleanupTable(db);
+        createDocumentTables(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion == 1 && newVersion == 2) {
-            createLegacyCleanupTable(db);
+        if (oldVersion >= 1 && oldVersion < newVersion && newVersion == DATABASE_VERSION) {
+            if (oldVersion < 2) createLegacyCleanupTable(db);
+            if (oldVersion < 3) createDocumentTables(db);
             return;
         }
         throw new IllegalStateException("Unsupported local database upgrade " + oldVersion + " -> " + newVersion);
+    }
+
+    private static void createDocumentTables(SQLiteDatabase db) {
+        db.execSQL("alter table books add column format text not null default 'txt' check(format in ('txt','pdf','epub'))");
+        String position = "format text not null check(format in ('pdf','epub')), locator_version integer not null check(locator_version=1), "
+                + "page_index integer, page_count integer, anchor_y real, resource text, spine_index integer, "
+                + "spine_count integer, text_offset integer, text_length integer";
+        db.execSQL("create table document_positions (book_id text primary key references books(local_id) on delete cascade, "
+                + position + ", source_hash text not null, read_at_ms integer not null default 0)");
+        db.execSQL("create table document_bookmarks (local_id integer primary key autoincrement, "
+                + "book_id text not null references books(local_id) on delete cascade, " + position
+                + ", position_key text not null, created_at_ms integer not null, unique(book_id,position_key))");
+    }
+
+    static final class DocumentBookmark {
+        final long id;
+        final DocumentLocator locator;
+        DocumentBookmark(long id, DocumentLocator locator) { this.id = id; this.locator = locator; }
+    }
+
+    private static ContentValues locatorValues(DocumentLocator locator) {
+        ContentValues row = new ContentValues();
+        row.put("format", locator.format); row.put("locator_version", locator.version);
+        row.put("page_index", locator.page); row.put("page_count", locator.pageCount); row.put("anchor_y", locator.y);
+        row.put("resource", locator.resource); row.put("spine_index", locator.spineIndex);
+        row.put("spine_count", locator.spineCount); row.put("text_offset", locator.textOffset);
+        row.put("text_length", locator.textLength);
+        return row;
+    }
+
+    private static final String LOCATOR_COLUMNS = "format,locator_version,page_index,page_count,anchor_y,resource,spine_index,spine_count,text_offset,text_length";
+
+    private static DocumentLocator readLocator(Cursor c) {
+        if (c.getInt(1) != 1) throw new IllegalStateException("暂不支持此定位版本");
+        if ("pdf".equals(c.getString(0))) return DocumentLocator.pdf(c.getInt(2), c.getInt(3), c.getDouble(4));
+        if ("epub".equals(c.getString(0))) return DocumentLocator.epub(c.getString(5), c.getInt(6), c.getInt(7), c.getInt(8), c.getInt(9));
+        throw new IllegalStateException("暂不支持此定位格式");
+    }
+
+    synchronized String documentHash(long bookId) {
+        try (Cursor c = getReadableDatabase().rawQuery("select source_hash from document_positions where book_id=?", new String[]{"" + bookId})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    synchronized void saveDocumentPosition(Book book, DocumentLocator locator, String hash, long readAt) {
+        if (!book.format.equals(locator.format) || hash == null || !hash.matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("文档定位身份不匹配");
+        ContentValues row = locatorValues(locator);
+        row.put("book_id", "" + book.id); row.put("source_hash", hash); row.put("read_at_ms", readAt);
+        if(getWritableDatabase().insertWithOnConflict("document_positions", null, row, SQLiteDatabase.CONFLICT_REPLACE)==-1)throw new IllegalStateException("阅读位置保存失败");
+        book.locator = locator; book.progress = (float) locator.progress(); book.updatedAt = readAt;
+    }
+
+    synchronized boolean addDocumentBookmark(long bookId, DocumentLocator locator) {
+        ContentValues row = locatorValues(locator);
+        row.put("book_id", "" + bookId); row.put("position_key", locator.key()); row.put("created_at_ms", System.currentTimeMillis());
+        return getWritableDatabase().insertWithOnConflict("document_bookmarks", null, row, SQLiteDatabase.CONFLICT_IGNORE) != -1;
+    }
+
+    synchronized List<DocumentBookmark> documentBookmarks(long bookId) {
+        List<DocumentBookmark> result = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("select " + LOCATOR_COLUMNS + ",local_id from document_bookmarks where book_id=? order by page_index,spine_index,text_offset,anchor_y", new String[]{"" + bookId})) {
+            while (c.moveToNext()) result.add(new DocumentBookmark(c.getLong(10), readLocator(c)));
+        }
+        return result;
+    }
+
+    synchronized void deleteDocumentBookmark(long bookId, long id) {
+        getWritableDatabase().delete("document_bookmarks", "book_id=? and local_id=?", new String[]{"" + bookId, "" + id});
+    }
+
+    private void loadDocumentPosition(Book book) {
+        try (Cursor c = getReadableDatabase().rawQuery("select " + LOCATOR_COLUMNS + ",read_at_ms from document_positions where book_id=?", new String[]{"" + book.id})) {
+            if (c.moveToFirst()) {
+                book.locator = readLocator(c); book.progress = (float) book.locator.progress(); book.updatedAt = c.getLong(10);
+            }
+        }
     }
 
     private static void createLegacyCleanupTable(SQLiteDatabase db) {
@@ -118,9 +198,9 @@ final class LocalDatabase extends SQLiteOpenHelper {
         ArrayList<Book> result = new ArrayList<>();
         try (Cursor cursor = db.rawQuery(
                 "select b.local_id,b.title,b.source_name,b.author,b.relative_path,b.file_size,b.encoding,"
-                        + "p.offset_bytes,p.read_at_ms,coalesce(bp.page_mode,1) "
+                        + "p.offset_bytes,p.read_at_ms,coalesce(bp.page_mode,1),b.format "
                         + "from books b left join reading_progress p on p.book_id=b.local_id "
-                        + "left join book_preferences bp on bp.book_id=b.local_id order by coalesce(p.read_at_ms,0) desc", null)) {
+                        + "left join book_preferences bp on bp.book_id=b.local_id left join document_positions dp on dp.book_id=b.local_id order by coalesce(dp.read_at_ms,p.read_at_ms,0) desc", null)) {
             while (cursor.moveToNext()) {
                 File file = new File(context.getFilesDir(), cursor.getString(4));
                 if (!file.exists()) continue;
@@ -136,10 +216,22 @@ final class LocalDatabase extends SQLiteOpenHelper {
                 book.progress = book.fileSize <= 0 ? 0f : (float) book.offset / book.fileSize;
                 book.updatedAt = cursor.isNull(8) ? 0L : cursor.getLong(8);
                 book.pageMode = cursor.getInt(9) != 0;
+                book.format = cursor.getString(10);
+                if (!"txt".equals(book.format)) loadDocumentPosition(book);
                 result.add(book);
             }
         }
         return result;
+    }
+
+    /** Called once at shelf startup before accepting imports. Only app-managed import names qualify. */
+    synchronized void cleanupInterruptedImports() {
+        Set<String> retained=new HashSet<>();
+        try(Cursor c=getReadableDatabase().rawQuery("select relative_path from books",null)){
+            while(c.moveToNext())retained.add(new File(context.getFilesDir(),c.getString(0)).getAbsolutePath());
+        }
+        File[] files=booksDirectory.listFiles();if(files==null)return;
+        for(File file:files)if(file.isFile()&&file.getName().matches("[0-9]+-.*")&&!retained.contains(file.getAbsolutePath())) { boolean ignored=file.delete(); }
     }
 
     synchronized boolean saveBooks(List<Book> books, Book preservedBook, long preservedOffset,
@@ -159,6 +251,7 @@ final class LocalDatabase extends SQLiteOpenHelper {
                 values.put("relative_path", relative); values.put("file_size", book.fileSize);
                 values.put("source_modified_at_ms", new File(book.path).lastModified());
                 values.put("encoding", safeEncoding(book.encoding));
+                values.put("format", book.format);
                 if (db.update("books", values, "local_id=?", new String[]{id}) == 0) {
                     db.insertOrThrow("books", null, values);
                 }

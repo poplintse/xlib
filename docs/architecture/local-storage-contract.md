@@ -2,6 +2,8 @@
 
 状态：P6.1–P6.4 已在当前工作树实现并通过本地自动化验证。本文定义 Android/iOS 共享的数据语义、SQLite 约束和迁移行为；平台实现代码不共享。它不新增 Product Capability，也不修改同步 API、Backend PostgreSQL Schema 或跨设备同步规则。
 
+格式范围：TXT 继续使用原字节 offset；Android/iOS SQLite Schema v3 新增格式和独立的类型化位置、书签表，定义见第 7 节。v1/v2 升级保留 TXT 的 offset、时间、书签、设置和同步状态，不补造阅读时间。PDF 密码仅用于会话内存，搜索及选区仍为临时状态。
+
 ## 1. 持久化边界
 
 | 数据 | 唯一持久化边界 | 规则 |
@@ -156,3 +158,18 @@ CREATE TABLE legacy_migrations (
 Android `LocalDatabaseTest` 和 iOS `LocalDatabaseTests` 当前覆盖正式 SQLite 读写、Schema v1 → v2、allowlist 清理、中断恢复、来源变化拒绝、正文缺失保护和正文删除重试。旧格式解析测试及安装覆盖脚本已在 P7.3 退役；0.10.0 的历史覆盖结果保留在 [Pre-P7.1 Upgrade Validation](pre-p7-upgrade-validation.md)。两端既有同步测试继续验证存储清理没有改变阅读前比较、时间生成、上传范围、身份隔离和单书云端删除。
 
 0.11.0 只接受 0.10.0 作为最低直接升级来源。存在 0.10.0 migration ledger 的设备会在完整校验后清理 allowlist；校验失败时不删除 legacy，应用也不会回退写入旧格式。TXT、Secure Store、SQLite 与未知项始终保留。具体状态机和永久边界见 [Legacy Persistence Cleanup](legacy-persistence-cleanup.md)。
+
+## 7. 0.13 开发中的多格式定位合同（locator v1 / SQLite v3）
+
+开发客户端仍为 0.12.0；本节是新增实现的语义，不表示已通过全部设备或跨端验收。
+
+- Android Schema v3 在原 v2 上原子增加 books.format（旧记录默认 txt）、document_positions 和 document_bookmarks；旧 TXT 的 byte offset、时间、书签、目录、设置及同步缓存保持原值。iOS 采用同义扩展，平台本地 ID 不共享。
+- 非 TXT 的位置使用独立的规范列（格式、定位版本、页码/页数、归一化页内锚点，或资源路径、spine 序号/数量、正文 UTF-16 偏移/长度）；不写入 offset_bytes，不增加业务 JSON/Preferences 存储。原文件 SHA-256 与 fileSize 绑定位置，文件替换时保留旧记录并拒绝静默套用。
+- PDF locator v1 为 format=pdf、version=1、page（0 起）、pageCount（1–100000）、y（从页面顶部开始的 0–1 锚点，六位小数）。对外页码为 page+1，百分比为 (page+y)/pageCount。恢复和单纯缩放不更新时间；主动翻页、跳页及实际平移到不同锚点才产生正式事件。
+- EPUB locator v1 为 format=epub、version=1、resource（ZIP 根目录下解码并规范化的安全相对路径）、spineIndex/spineCount、textOffset/textLength。正文锚点为受支持 XHTML body 内文本节点按文档顺序连接后的 UTF-16 偏移，排除 script/style；换行统一 LF，偏移不切开字符。百分比为 (spineIndex+textOffset/textLength)/spineCount，空资源分数为 0。跨端应用前核对本地 resource、spine 和文本长度，禁止按压缩包大小换算。
+- 书签唯一键为同书的规范位置：PDF 的 page+y 或 EPUB 的 resource+textOffset；不以百分比或客户端分页判重。搜索命中复用同一定位，搜索预览/选区始终是临时状态。
+- 密码仅用于当前打开会话内存；原加密文件保持不变，解密页、文本及索引不进入普通磁盘缓存、日志、SQLite 或同步。密码输入/取消/错误、恢复、重排、原地操作均不生成阅读时间。
+- 导入先创建临时副本、验证、重命名，再发布 SQLite 记录；发布失败删除本次应用副本。启动清理未发布的临时文件；文件删除仍使用事务内待删记录及提交后的重试。
+- 新格式远端请求使用独立 v2 协议，不混入 TXT v1 缓存。未知格式/版本或无法应用的锚点拒绝，并保留本地位置和时间。
+
+两端迁移均在 SQLite 事务内完成；文件发布失败补偿应用副本，重启清理仅针对应用管理的未引用原文件/导入临时文件。UTF-16 规范正文和坐标夹具位于 `contracts/fixtures/documents`，Java、Swift、Backend 共用。验证边界见 [0.13 记录](../product/plans/0.13.0-validation.md)。

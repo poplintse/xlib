@@ -271,16 +271,20 @@ public class MainActivity extends Activity {
                 new BookImportController.Source<Uri>() {
                     public String name(Uri uri) { return queryDisplayName(uri); }
                     public InputStream open(Uri uri) throws Exception { return getContentResolver().openInputStream(uri); }
+                    public void validate(File file, String format) throws Exception { DocumentFormats.validate(MainActivity.this, file, format); }
                 }, libraryExecutor, task -> mainHandler.post(task), new BookImportController.Listener() {
                     public void changed() { refreshImportLibrary(); }
                     public void publish(Book book) {
                         library.add(book);
-                        saveBooks();
-                        if (isAutoTocEnabled()) generateTocInBackground(book, false);
+                        if(!saveBooks()){library.withdrawUnpublished(book);throw new IllegalStateException("导入未保存");}
+                        if (isAutoTocEnabled() && "txt".equals(book.format)) generateTocInBackground(book, false);
                     }
+                    private String reason;
+                    public void failure(String value) { reason=value; }
                     public void finished(int added, int duplicates, int failed) {
                         Toast.makeText(MainActivity.this, "已添加 " + added + " 本，重复 " + duplicates
-                                + " 本，失败 " + failed + " 本", Toast.LENGTH_LONG).show();
+                                + " 本，失败 " + failed + " 本"+(reason==null?"":"；"+reason), Toast.LENGTH_LONG).show();
+                        reason=null;
                     }
                 });
         localProgressStore = new LocalProgressStore();
@@ -319,6 +323,7 @@ public class MainActivity extends Activity {
                 bookHashCache);
         books = library.books();
         loadBooks();
+        localDatabase.cleanupInterruptedImports();
         showLibrary();
         if (isAutoTocEnabled()) scheduleMissingTocGeneration();
     }
@@ -1076,7 +1081,8 @@ public class MainActivity extends Activity {
     private void pickTxtFile() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/*");
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/pdf", "application/epub+zip"});
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(intent, PICK_TXT_REQUEST);
     }
@@ -1084,6 +1090,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 1002) { loadBooks(); showLibrary(); return; }
         if (requestCode == PICK_TXT_REQUEST && resultCode == RESULT_OK && data != null) {
             List<Uri> selected = new ArrayList<>();
             android.content.ClipData clips = data.getClipData();
@@ -1105,6 +1112,13 @@ public class MainActivity extends Activity {
     }
 
     private void openBook(Book book) {
+        if (!"txt".equals(book.format)) {
+            disableAutoPage();
+            Intent intent = new Intent(this, DocumentReaderActivity.class);
+            intent.putExtra("bookId", book.id);
+            startActivityForResult(intent, 1002);
+            return;
+        }
         disableAutoPage();
         readerMenusOpen = false;
         currentBook = book;
@@ -4738,16 +4752,18 @@ public class MainActivity extends Activity {
         library.load();
     }
 
-    private void saveBooks() {
+    private boolean saveBooks() {
         booksSavePending = false;
         mainHandler.removeCallbacks(booksSaveRunnable);
         Book preservedBook = temporarySearchReading && searchSession != null ? currentBook : null;
         long preservedOffset = preservedBook == null ? 0L : searchSession.returnOffset;
         float preservedProgress = preservedBook == null ? 0f : searchSession.returnProgress;
-        if (library.save(preservedBook, preservedOffset, preservedProgress) && syncCoordinator != null) {
+        boolean saved=library.save(preservedBook, preservedOffset, preservedProgress);
+        if (saved && syncCoordinator != null) {
             syncCoordinator.onLibrarySaved(books, preservedBook, preservedOffset,
                     preservedBook == null ? 0L : searchSession.returnUpdatedAt);
         }
+        return saved;
     }
 
     private void scheduleBooksSave() {

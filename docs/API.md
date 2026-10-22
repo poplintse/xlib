@@ -17,6 +17,8 @@
 
 ## 阅读进度契约
 
+TXT 继续使用 v1 字节进度；PDF/EPUB 使用下文 v2 类型化定位协议。两种协议隔离存储，客户端不把页码或内容锚点伪装成字节 offset。只上传当前活动书的进度，不同步正文、书签、选区或密码。Android/iOS 与隔离 PostgreSQL 的 HTTPS 双向互通已验证；服务尚未部署，证据见 [0.13 开发验证记录](product/plans/0.13.0-validation.md)。
+
 - 书籍由完整文件 SHA-256 的小写 64 位十六进制哈希与文件大小标识；不上传正文、书名或路径。
 - `offset` 是原始字节位置，范围为 0 到 fileSize，fileSize 必须大于 0；显示进度为二者比值。
 - `readAtMs` 更新的候选获胜，即使位置更靠前；未来超过服务端时间五分钟时收敛到服务端时间，返回 timeAdjusted。
@@ -43,3 +45,11 @@ bookHash 必须是小写 64 位十六进制，fileSize 路径参数为无前导�
 ## 契约回归入口
 
 [共享 JSON 样例](../contracts/fixtures/README.md) 由 Backend、Android、iOS 按职责直接消费；`scripts/check-contract-fixtures.rb` 校验当前 OpenAPI Schema 的报文正例与反例，已接入 `make check` 和 CI。字段/行为差异及验证限制在该说明维护。Schema 验证不替代跨字段业务约束、数据库集成或真实跨设备测试。
+
+## 多格式进度 v2（0.13 开发）
+
+- 继续使用现有 v1 身份和设备认证；新增 GET /v2/progress/{bookHash}/{fileSize}、POST /v2/progress/sync、DELETE /v2/progress/{bookHash}/{fileSize}。GET 只读取指定文件，缺失返回 items=[]；POST 接收 1–100 个不重复文件身份，携带 locator 和 readAtMs，不接受正文、标题、密码或书签。完整字段以 OpenAPI 为准。
+- PDF/EPUB locator v1 与本地位置合同一致；服务端从 locator 派生提示用进度。格式或定位版本未知、越界、重复身份及多余字段拒绝；客户端必须额外核对源文件和实际页面/正文结构。
+- 数据使用 PostgreSQL document_progress，与 TXT reading_progress 隔离；旧 GET /v1/progress 不返回 PDF/EPUB。旧 v1 TXT 读写保持兼容。新旧协议共享身份限额 10000 条及身份锁、时间优先和设备 UID 同时间裁决；超前五分钟的时间仍调整为服务端当前时间。
+- 两个版本的单书 DELETE 都按认证身份及 SHA-256+fileSize 删除该文件在协议命名空间中的进度，幂等 204；不删除其他书或本地文件。客户端仍须串行上传/删除，并在删除成功后暂停本次阅读会话的上传。
+- 迁移 003_document_progress.sql 由数据库 owner 执行，API 使用受限角色。尚未部署；跨端和设备验收状态单独记录。

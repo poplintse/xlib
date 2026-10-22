@@ -3,6 +3,8 @@ package com.xlib.txtreader;
 import java.util.ArrayList;
 
 final class Book {
+    String format = "txt";
+    DocumentLocator locator;
     long id;
     String title;
     String sourceName;

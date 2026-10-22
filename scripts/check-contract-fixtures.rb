@@ -32,10 +32,18 @@ negative.each do |schema, value|
   abort "boundary accepted for #{schema}" unless rejected
 end
 # Verify keyword and format additions cannot silently bypass validation.
-['oneOf', 'exclusiveMinimum'].each do |keyword|
+['anyOf', 'exclusiveMinimum'].each do |keyword|
   begin
     validator.audit({keyword => []})
     abort "unsupported keyword accepted: #{keyword}"
+  rescue RuntimeError
+  end
+end
+validator.check({'oneOf' => [{'type' => 'string'}, {'type' => 'integer'}]}, 'text', 'union')
+[true, 1].each do |value|
+  begin
+    validator.check({'oneOf' => [{'type' => 'integer'}, {'type' => 'number'}]}, value, 'union')
+    abort 'oneOf accepted zero or multiple matching alternatives'
   rescue RuntimeError
   end
 end

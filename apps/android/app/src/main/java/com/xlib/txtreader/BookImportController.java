@@ -13,11 +13,15 @@ final class BookImportController<T> {
     interface Source<T> {
         String name(T source) throws Exception;
         InputStream open(T source) throws Exception;
+        default void validate(File file, String format) throws Exception {
+            if (!"txt".equals(format)) throw new IOException("不支持此文档格式");
+        }
     }
     interface Listener {
         void changed();
         void publish(Book book);
         void finished(int added, int duplicates, int failed);
+        default void failure(String reason) { }
     }
     private final File directory;
     private final Source<T> source;
@@ -61,6 +65,8 @@ final class BookImportController<T> {
         listener.changed();
         worker.execute(() -> {
             int added = 0, duplicates = 0, failed = 0;
+            int[] publicationFailures={0};
+            int[] documentCount={0};
             for (int i = 0; i < items.size() && !closed; i++) {
                 PendingBookImport entry = batch.get(i);
                 T item = items.get(i);
@@ -69,13 +75,13 @@ final class BookImportController<T> {
                 String title = name;
                 ui.execute(() -> { if (!closed) { entry.start(title); listener.changed(); } });
                 try {
-                    Book book = prepare(item, title, existing);
+                    Book book = prepare(item, title, existing, documentCount);
                     if (!retain(book)) return;
                     added++;
                     ui.execute(() -> {
                         if (!claim(book)) return;
-                        listener.publish(book);
-                        entry.complete(book);
+                        try { listener.publish(book); entry.complete(book); }
+                        catch (RuntimeException failure) { discard(book); publicationFailures[0]++; entry.complete(null); }
                         listener.changed();
                     });
                 } catch (BookImportDeduplicator.DuplicateBookException error) {
@@ -83,7 +89,7 @@ final class BookImportController<T> {
                     ui.execute(() -> { if (!closed) { entry.skipDuplicate(); listener.changed(); } });
                 } catch (Exception error) {
                     failed++;
-                    ui.execute(() -> { if (!closed) { entry.complete(null); listener.changed(); } });
+                    ui.execute(() -> { if (!closed) { if(error instanceof DocumentLimitException)listener.failure(error.getMessage()); entry.complete(null); listener.changed(); } });
                 }
             }
             int totalAdded = added, totalDuplicates = duplicates, totalFailed = failed;
@@ -91,36 +97,53 @@ final class BookImportController<T> {
                 if (!closed) {
                     pending.removeAll(batch);
                     listener.changed();
-                    listener.finished(totalAdded, totalDuplicates, totalFailed);
+                    listener.finished(totalAdded-publicationFailures[0], totalDuplicates, totalFailed+publicationFailures[0]);
                 }
             });
         });
     }
-    private Book prepare(T item, String title, List<File> existing) throws Exception {
+    private Book prepare(T item, String title, List<File> existing, int[] documentCount) throws Exception {
         if (title == null || title.trim().isEmpty()) title = "book-" + System.currentTimeMillis() + ".txt";
         long id = BookImportPolicy.nextId();
         if (!directory.exists() && !directory.mkdirs()) throw new IOException("Cannot create book directory");
         File target = new File(directory, id + "-" + title.replaceAll("[^A-Za-z0-9._-]", "_"));
         File temporary = new File(directory, target.getName() + ".tmp");
+        String format;
         try {
             try (InputStream input = source.open(item); FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) throw new IOException("Cannot open selected file");
                 byte[] buffer = new byte[64 * 1024];
                 int read;
-                while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                long copied=0;boolean documentLike=title.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(pdf|epub)$");
+                java.io.ByteArrayOutputStream prefix=new java.io.ByteArrayOutputStream();
+                while ((read = input.read(buffer)) != -1) {
+                    copied+=read;
+                    if(prefix.size()<5){prefix.write(buffer,0,Math.min(read,5-prefix.size()));byte[] first=prefix.toByteArray();if(first.length>=2&&first[0]=='P'&&first[1]=='K')documentLike=true;if(first.length==5&&new String(first,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))documentLike=true;}
+                    if(copied>256L*1024*1024 && documentLike)throw new IOException("文档超过 256 MiB");
+                    if(closed)throw new IOException("导入已取消");
+                    output.write(buffer, 0, read);
+                }
                 output.flush();
             }
             if (deduplicator.isDuplicate(temporary, existing)) throw new BookImportDeduplicator.DuplicateBookException();
+            format = DocumentFormats.detect(temporary, title);
+            source.validate(temporary, format);
+            if(!"txt".equals(format)&&++documentCount[0]>MAX_DOCUMENTS_PER_BATCH)throw new DocumentLimitException();
             if (!temporary.renameTo(target)) throw new IOException("Cannot publish imported TXT file");
         } catch (Exception error) { boolean ignored = temporary.delete(); throw error; }
         Book book = new Book();
         book.id = id; book.title = title; book.sourceName = title; book.author = "";
         book.path = target.getAbsolutePath(); book.fileSize = target.length();
-        try { book.encoding = TextFileUtils.detectEncoding(target); }
+        book.format = format;
+        try { book.encoding = "txt".equals(format) ? TextFileUtils.detectEncoding(target) : "UTF-8"; }
         catch (Exception error) { boolean ignored = target.delete(); throw error; }
         book.offset = 0; book.progress = 0; book.pageMode = true; book.updatedAt = 0;
         deduplicator.accepted(target);
         return book;
+    }
+    static final int MAX_DOCUMENTS_PER_BATCH=5;
+    private static final class DocumentLimitException extends IOException {
+        DocumentLimitException(){super("PDF/EPUB 每批合计最多导入 5 本，请分批选择");}
     }
     private static void discard(Book book) { boolean ignored = new File(book.path).delete(); }
 }

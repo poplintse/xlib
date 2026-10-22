@@ -1,6 +1,6 @@
 package com.xlib.txtreader;
 
-import java.text.BreakIterator;
+import com.ibm.icu.text.BreakIterator;
 import java.util.Locale;
 
 /** Page-local UTF-16 indices; never reading-progress byte offsets. */
@@ -36,6 +36,11 @@ final class ReaderTextSelection {
         return new int[]{wordStart, wordEnd};
     }
 
+    static int nextBoundary(String text,int offset){
+        BreakIterator iterator=BreakIterator.getCharacterInstance(Locale.ROOT);iterator.setText(text);
+        int next=iterator.following(Math.max(0,Math.min(text.length(),offset)));
+        return next==BreakIterator.DONE?text.length():next;
+    }
     static int boundary(String text, int offset) {
         int index = Math.max(0, Math.min(text.length(), offset));
         BreakIterator characters = BreakIterator.getCharacterInstance(Locale.getDefault());

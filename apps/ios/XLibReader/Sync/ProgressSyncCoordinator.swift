@@ -779,3 +779,37 @@ final class ProgressSyncCoordinator {
     static let maximumDeviceNameLength = SyncConfigurationSession.maximumDeviceNameLength
 
 }
+
+
+extension ProgressSyncCoordinator {
+    var documentScope: UUID { configurationGeneration }
+    func pullDocument(key: SyncBookKey, scope: UUID) async throws -> [DocumentRemoteState]? {
+        guard scope == configurationGeneration, appIsActive, availability != .tokenRequired, let credentials else { return nil }
+        do {
+            let result = try await api.pullDocument(key, credentials.authorization)
+            guard scope == configurationGeneration, appIsActive else { throw CancellationError() }
+            guard result.items.count <= 1 else { throw SyncAPIError.invalidResponse }
+            return result.items
+        } catch { if scope == configurationGeneration { handle(error) }; throw error }
+    }
+    func uploadDocument(_ item: DocumentSyncRequest.Item, scope: UUID) async throws -> DocumentRemoteState {
+        await execution.acquireMutation()
+        defer { execution.releaseMutation() }
+        guard scope == configurationGeneration, appIsActive, availability != .tokenRequired, let credentials else { throw CancellationError() }
+        do {
+            let result = try await api.syncDocument(.init(items:[item]), credentials.authorization)
+            guard scope == configurationGeneration, appIsActive else { throw CancellationError() }
+            guard result.results.count == 1 else { throw SyncAPIError.invalidResponse }
+            return result.results[0].state
+        } catch { if scope == configurationGeneration { handle(error) }; throw error }
+    }
+    func deleteDocument(key: SyncBookKey, scope: UUID) async throws {
+        await execution.acquireMutation()
+        defer { execution.releaseMutation() }
+        guard scope == configurationGeneration, appIsActive, availability != .tokenRequired, let credentials else { throw CancellationError() }
+        do {
+            try await api.deleteDocument(key, credentials.authorization)
+            guard scope == configurationGeneration else { throw CancellationError() }
+        } catch { if scope == configurationGeneration { handle(error) }; throw error }
+    }
+}

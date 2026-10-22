@@ -2,7 +2,7 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-release="${1:-${RELEASE_VERSION:-0.11.0}}"
+release="${1:-${RELEASE_VERSION:-0.12.0}}"
 manifest="$root/releases/$release.yaml"
 
 if [ ! -f "$manifest" ]; then

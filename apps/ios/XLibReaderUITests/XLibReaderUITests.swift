@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import PDFKit
 
 final class XLibReaderUITests: XCTestCase {
     @MainActor
@@ -218,8 +219,202 @@ final class XLibReaderUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["XLIB_UI_TEST_ID"] = UUID().uuidString
         app.launchEnvironment["XLIB_UI_TEST_SCENARIO"] = scenario
+        if scenario == "documents" {
+            for (key,name) in [("XLIB_UI_PDF","text-rotated.pdf"),("XLIB_UI_EPUB","reflow.epub")] {
+                let url = Bundle(for:Self.self).url(forResource:name,withExtension:nil,subdirectory:"fixtures/documents")!
+                app.launchEnvironment[key] = try! Data(contentsOf:url).base64EncodedString()
+            }
+            let source = Bundle(for:Self.self).url(forResource:"text-rotated.pdf",withExtension:nil,subdirectory:"fixtures/documents")!
+            let document = PDFDocument(url:source)!
+            let bytes = document.dataRepresentation(options:[PDFDocumentWriteOption.userPasswordOption.rawValue:"test-password",PDFDocumentWriteOption.ownerPasswordOption.rawValue:"test-owner"])!
+            XCTAssertTrue(PDFDocument(data:bytes)?.isLocked == true)
+            app.launchEnvironment["XLIB_UI_LOCKED_PDF"] = bytes.base64EncodedString()
+        }
         app.launch()
         return app
+    }
+
+    @MainActor
+    func testPDFNavigationSearchBookmarksAndReopenThroughTheActualScreen() {
+        let app = launchApp(scenario:"documents")
+        openDocument("PDF验收",in:app)
+        let position = app.staticTexts["document.position"]
+        XCTAssertTrue(position.waitForExistence(timeout:10))
+        XCTAssertTrue(position.label.contains("第 1 页"))
+        app.buttons["下一页"].tap()
+        expectation(for:NSPredicate(format:"label CONTAINS %@","第 2 页"),evaluatedWith:position)
+        waitForExpectations(timeout:5)
+        documentMenu("书签",in:app)
+        app.buttons["添加当前位置书签"].tap()
+        let marks = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","document.bookmark."))
+        XCTAssertTrue(marks.firstMatch.waitForExistence(timeout:5))
+        app.buttons["添加当前位置书签"].tap()
+        XCTAssertTrue(app.staticTexts["当前位置已有书签"].waitForExistence(timeout:5))
+        app.alerts.buttons["好"].tap()
+        XCTAssertEqual(marks.count,1)
+        app.buttons["完成"].tap()
+        documentMenu("搜索",in:app)
+        let query = app.textFields["document.searchQuery"]
+        query.tap();query.typeText("absent-token")
+        app.buttons["document.searchStart"].tap()
+        XCTAssertTrue(app.staticTexts["0 条结果"].waitForExistence(timeout:5))
+        app.buttons["完成"].tap()
+        app.buttons["返回书架"].tap()
+        openDocument("PDF验收",in:app)
+        XCTAssertTrue(position.waitForExistence(timeout:10))
+        XCTAssertTrue(position.label.contains("第 2 页"))
+        documentMenu("书签",in:app)
+        XCTAssertEqual(marks.count,1)
+        marks.firstMatch.swipeLeft()
+        app.buttons["删除"].tap()
+        app.buttons["删除"].tap()
+        XCTAssertTrue(app.staticTexts["还没有书签"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testEPUBSearchPreviewReturnAndReflowThroughTheActualScreen() {
+        let app = launchApp(scenario:"documents")
+        openDocument("EPUB验收",in:app)
+        let position = app.staticTexts["document.position"]
+        XCTAssertTrue(position.waitForExistence(timeout:10))
+        let original = position.label
+        documentMenu("搜索",in:app)
+        let query = app.textFields["document.searchQuery"]
+        query.tap();query.typeText("needle")
+        app.buttons["document.searchStart"].tap()
+        XCTAssertTrue(app.staticTexts["102 条结果"].waitForExistence(timeout:10))
+        let hit = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","document.searchHit.")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout:5));hit.tap()
+        XCTAssertTrue(app.buttons["返回正式阅读位置"].waitForExistence(timeout:5))
+        app.buttons["返回正式阅读位置"].tap()
+        XCTAssertEqual(position.label,original)
+        documentMenu("排版",in:app)
+        XCTAssertTrue(app.staticTexts["EPUB 排版"].waitForExistence(timeout:5))
+        app.steppers["document.fontSize"].buttons.element(boundBy:1).tap()
+        app.buttons["完成"].tap()
+        XCTAssertEqual(position.label,original)
+        app.buttons["下一章"].tap()
+        expectation(for:NSPredicate(format:"label CONTAINS %@","第 2 章"),evaluatedWith:position)
+        waitForExpectations(timeout:10)
+        app.buttons["返回书架"].tap()
+        openDocument("EPUB验收",in:app)
+        XCTAssertTrue(position.waitForExistence(timeout:10))
+        XCTAssertTrue(position.label.contains("第 2 章"))
+    }
+
+    @MainActor
+    func testPasswordPDFWrongRetryCancelAndReopenRequireUnlock() {
+        let app = launchApp(scenario:"documents")
+        openDocument("密码验收",in:app)
+        let password = app.secureTextFields["密码"]
+        XCTAssertTrue(password.waitForExistence(timeout:10))
+        password.tap();password.typeText("wrong")
+        app.alerts.buttons["打开"].tap()
+        XCTAssertTrue(app.alerts["密码错误，请重试"].waitForExistence(timeout:5))
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(app.staticTexts["我的书架"].waitForExistence(timeout:5))
+        openDocument("密码验收",in:app)
+        XCTAssertTrue(password.waitForExistence(timeout:10))
+        password.tap();password.typeText("test-password");app.alerts.buttons["打开"].tap()
+        XCTAssertTrue(app.buttons["下一页"].waitForExistence(timeout:10))
+        app.buttons["下一页"].tap()
+        let position = app.staticTexts["document.position"]
+        expectation(for:NSPredicate(format:"label CONTAINS %@","第 2 页"),evaluatedWith:position)
+        waitForExpectations(timeout:5)
+        app.buttons["返回书架"].tap()
+        openDocument("密码验收",in:app)
+        XCTAssertTrue(password.waitForExistence(timeout:10))
+        password.tap();password.typeText("test-password");app.alerts.buttons["打开"].tap()
+        XCTAssertTrue(position.waitForExistence(timeout:10));XCTAssertTrue(position.label.contains("第 2 页"))
+    }
+
+    @MainActor
+    func testEPUBLongPressDragCopyAndCancelKeepFormalPosition() {
+        let app = launchApp(scenario:"documents")
+        openDocument("EPUB验收",in:app)
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout:10))
+        let position = app.staticTexts["document.position"]
+        let original = position.label
+        let before = UIPasteboard.general.changeCount
+        let start = web.coordinate(withNormalizedOffset:CGVector(dx:0.23,dy:0.14))
+        let end = web.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.23))
+        start.press(forDuration:0.8,thenDragTo:end)
+        let copy = app.buttons["document.copySelection"]
+        XCTAssertTrue(copy.waitForExistence(timeout:5))
+        XCTAssertGreaterThan((copy.value as? String)?.count ?? 0,2)
+        XCTAssertEqual(UIPasteboard.general.changeCount,before)
+        app.buttons["document.cancelSelection"].tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout:5))
+        XCTAssertEqual(position.label,original)
+        start.press(forDuration:0.8,thenDragTo:end)
+        XCTAssertTrue(copy.waitForExistence(timeout:5));copy.tap()
+        XCTAssertGreaterThan(UIPasteboard.general.changeCount,before)
+        XCTAssertEqual(position.label,original)
+        app.buttons["返回书架"].tap()
+        let book = app.buttons.containing(NSPredicate(format:"label CONTAINS %@","EPUB验收")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout:5));XCTAssertTrue(book.label.contains("暂无阅读记录"))
+    }
+
+    @MainActor
+    func testPDFLongPressDragSelectionDoesNotCreateReadingProgress() {
+        let app = launchApp(scenario:"documents")
+        openDocument("PDF验收",in:app)
+        let pdf = app.descendants(matching:.any).matching(identifier:"PDF 正文").firstMatch
+        XCTAssertTrue(pdf.waitForExistence(timeout:10))
+        let position = app.staticTexts["document.position"]
+        let original = position.label
+        let before = UIPasteboard.general.changeCount
+        attachScreenshot(app,name:"PDF 选文前布局")
+        pdf.coordinate(withNormalizedOffset:CGVector(dx:0.20,dy:0.135)).press(forDuration:0.8,thenDragTo:pdf.coordinate(withNormalizedOffset:CGVector(dx:0.60,dy:0.20)))
+        let copy = app.buttons["document.copySelection"]
+        XCTAssertTrue(copy.waitForExistence(timeout:5))
+        XCTAssertGreaterThan((copy.value as? String)?.count ?? 0,2)
+        XCTAssertEqual(UIPasteboard.general.changeCount,before)
+        app.buttons["document.cancelSelection"].tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout:5));XCTAssertEqual(position.label,original)
+        app.buttons["返回书架"].tap()
+        let book = app.buttons.containing(NSPredicate(format:"label CONTAINS %@","PDF验收")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout:5));XCTAssertTrue(book.label.contains("暂无阅读记录"))
+    }
+
+    @MainActor
+    func testDocumentFastScrollSavesPositionAndRestoresAfterReopen() {
+        let app = launchApp(scenario:"documents")
+        for title in ["PDF验收","EPUB验收"] {
+            openDocument(title,in:app)
+            let menu = app.buttons["文档菜单"]
+            expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:menu)
+            waitForExpectations(timeout:10)
+            let position = app.staticTexts["document.position"]
+            let original = position.label
+            let surface = title == "PDF验收" ? app.descendants(matching:.any).matching(identifier:"PDF 正文").firstMatch : app.webViews.firstMatch
+            surface.swipeUp(velocity:.fast)
+            expectation(for:NSPredicate(format:"label != %@",original),evaluatedWith:position)
+            waitForExpectations(timeout:10)
+            // Wait for deceleration to finish before comparing the persisted anchor.
+            XCTAssertTrue(menu.isHittable)
+            let saved = position.label
+            app.buttons["返回书架"].tap()
+            let book = app.buttons.containing(NSPredicate(format:"label CONTAINS %@",title)).firstMatch
+            XCTAssertTrue(book.waitForExistence(timeout:5));XCTAssertFalse(book.label.contains("暂无阅读记录"))
+            openDocument(title,in:app)
+            expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:menu)
+            waitForExpectations(timeout:10)
+            XCTAssertEqual(position.label,saved)
+            app.buttons["返回书架"].tap()
+        }
+    }
+
+    @MainActor private func openDocument(_ title:String,in app:XCUIApplication) {
+        let book = app.buttons.containing(NSPredicate(format:"label CONTAINS %@",title)).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout:10));book.tap()
+    }
+    @MainActor private func documentMenu(_ title:String,in app:XCUIApplication) {
+        let menu = app.buttons["文档菜单"]
+        XCTAssertTrue(menu.waitForExistence(timeout:10))
+        expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:menu)
+        waitForExpectations(timeout:10);menu.tap();app.buttons[title].tap()
     }
 
     @MainActor
@@ -324,7 +519,7 @@ final class XLibReaderUITests: XCTestCase {
     func testLaunchesLibrary() {
         let app = launchApp()
         let headerExists = app.staticTexts["我的书架"].waitForExistence(timeout: 10)
-        let addButtonExists = app.buttons["添加 TXT"].waitForExistence(timeout: 10)
+        let addButtonExists = app.buttons["添加书籍"].waitForExistence(timeout: 10)
         XCTAssertTrue(headerExists)
         XCTAssertTrue(addButtonExists)
     }

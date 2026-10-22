@@ -23,7 +23,7 @@ enum LocalDatabaseError: LocalizedError {
 
 /// The single iOS SQLite boundary. TXT content and Keychain credentials stay outside this database.
 final class LocalDatabase: @unchecked Sendable {
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     static let migrationID = "ios-local-storage-v1"
 
     private enum Value {
@@ -82,14 +82,15 @@ final class LocalDatabase: @unchecked Sendable {
             var books: [Book] = []
             try query("""
                 SELECT b.local_id,b.title,b.source_name,b.author,b.relative_path,b.file_size,
-                       b.source_modified_at_ms,b.encoding,p.offset_bytes,p.read_at_ms
+                       b.source_modified_at_ms,b.encoding,p.offset_bytes,COALESCE(d.read_at_ms,p.read_at_ms),b.format
                 FROM books b
                 LEFT JOIN reading_progress p ON p.book_id=b.local_id
-                ORDER BY COALESCE(p.read_at_ms,0) DESC
+                LEFT JOIN document_positions d ON d.book_id=b.local_id
+                ORDER BY COALESCE(d.read_at_ms,p.read_at_ms,0) DESC
                 """) { statement in
                 guard let id = UUID(uuidString: text(statement, 0)),
                       let encoding = TextEncoding(rawValue: text(statement, 7)) else { return }
-                let book = Book(
+                var book = Book(
                     id: id,
                     title: text(statement, 1),
                     sourceName: text(statement, 2),
@@ -102,6 +103,8 @@ final class LocalDatabase: @unchecked Sendable {
                     updatedAt: date(statement, 9) ?? Date(timeIntervalSince1970: 0),
                     schemaVersion: Book.schemaVersion
                 )
+                book.format = text(statement, 10)
+                if book.format != "txt" { book.documentLocator = try documentPosition(bookID: id)?.locator }
                 if FileManager.default.fileExists(atPath: self.root.appending(path: book.relativePath).path) {
                     books.append(book)
                 }
@@ -387,17 +390,14 @@ final class LocalDatabase: @unchecked Sendable {
 
     private func prepareSchema() throws {
         let version = try scalar("PRAGMA user_version")
-        switch version {
-        case 0:
-            try createSchema()
+        guard (0...Self.schemaVersion).contains(version) else { throw LocalDatabaseError.sqlite("不支持的本地数据库版本 \(version)") }
+        guard version < Self.schemaVersion else { return }
+        try transaction {
+            if version == 0 { try createSchema() }
+            else if version == 1 { try createLegacyCleanupTable() }
+            try execute("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT 'txt' CHECK(format IN ('txt','pdf','epub'))")
+            try createDocumentSchema()
             try execute("PRAGMA user_version = \(Self.schemaVersion)")
-        case 1:
-            try createLegacyCleanupTable()
-            try execute("PRAGMA user_version = \(Self.schemaVersion)")
-        case Self.schemaVersion:
-            break
-        default:
-            throw LocalDatabaseError.sqlite("不支持的本地数据库版本 \(version)")
         }
     }
 
@@ -588,13 +588,13 @@ final class LocalDatabase: @unchecked Sendable {
 
     private func upsertBook(_ book: Book) throws {
         try execute("""
-            INSERT INTO books(local_id,title,source_name,author,relative_path,file_size,source_modified_at_ms,encoding)
-            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(local_id) DO UPDATE SET title=excluded.title,
+            INSERT INTO books(local_id,title,source_name,author,relative_path,file_size,source_modified_at_ms,encoding,format)
+            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(local_id) DO UPDATE SET title=excluded.title,
             source_name=excluded.source_name,author=excluded.author,relative_path=excluded.relative_path,
-            file_size=excluded.file_size,source_modified_at_ms=excluded.source_modified_at_ms,encoding=excluded.encoding
+            file_size=excluded.file_size,source_modified_at_ms=excluded.source_modified_at_ms,encoding=excluded.encoding,format=excluded.format
             """, [.text(key(book.id)), .text(book.title), .text(book.sourceName), .text(book.author),
                    .text(book.relativePath), .int(book.fileSize), .int(milliseconds(book.modifiedAt)),
-                   .text(book.encoding.rawValue)])
+                   .text(book.encoding.rawValue), .text(book.format)])
     }
 
     private func insertRemote(_ item: RemoteProgressSnapshot, accountScope: String) throws {
@@ -756,4 +756,67 @@ final class LocalDatabase: @unchecked Sendable {
     private func databaseError() -> LocalDatabaseError {
         LocalDatabaseError.sqlite(String(cString: sqlite3_errmsg(connection)))
     }
+}
+
+
+extension LocalDatabase {
+    struct DocumentPosition: Sendable { let locator: DocumentLocator; let hash: String; let readAt: Date }
+    private func createDocumentSchema() throws {
+        let coordinates = "format TEXT NOT NULL CHECK(format IN ('pdf','epub')),locator_version INTEGER NOT NULL CHECK(locator_version=1),page_index INTEGER,page_count INTEGER,page_y REAL,resource TEXT,spine_index INTEGER,spine_count INTEGER,text_offset INTEGER,text_length INTEGER"
+        try execute("CREATE TABLE document_positions(book_id TEXT PRIMARY KEY REFERENCES books(local_id) ON DELETE CASCADE,book_hash TEXT NOT NULL,\(coordinates),read_at_ms INTEGER)")
+        try execute("CREATE TABLE document_bookmarks(local_id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books(local_id) ON DELETE CASCADE,position_key TEXT NOT NULL,\(coordinates),excerpt TEXT NOT NULL,created_at_ms INTEGER NOT NULL,UNIQUE(book_id,position_key))")
+    }
+    private func coordinateValues(_ locator: DocumentLocator) throws -> [Value] {
+        switch try locator.validated() {
+        case .pdf(let p, let n, let y): [.text("pdf"),.int(1),.int(Int64(p)),.int(Int64(n)),.double(y),.null,.null,.null,.null,.null]
+        case .epub(let r, let i, let n, let o, let l): [.text("epub"),.int(1),.null,.null,.null,.text(r),.int(Int64(i)),.int(Int64(n)),.int(Int64(o)),.int(Int64(l))]
+        }
+    }
+    private func coordinate(_ statement: OpaquePointer, start: Int32) throws -> DocumentLocator {
+        guard sqlite3_column_int(statement, start + 1) == 1 else { throw DocumentError.invalidPosition }
+        switch text(statement, start) {
+        case "pdf": return try DocumentLocator.pdf(page: Int(sqlite3_column_int64(statement,start+2)),pageCount: Int(sqlite3_column_int64(statement,start+3)),y:sqlite3_column_double(statement,start+4)).validated()
+        case "epub": return try DocumentLocator.epub(resource:text(statement,start+5),spineIndex:Int(sqlite3_column_int64(statement,start+6)),spineCount:Int(sqlite3_column_int64(statement,start+7)),textOffset:Int(sqlite3_column_int64(statement,start+8)),textLength:Int(sqlite3_column_int64(statement,start+9))).validated()
+        default: throw DocumentError.invalidPosition
+        }
+    }
+    func documentPosition(bookID: UUID) throws -> DocumentPosition? {
+        try locked {
+            var result: DocumentPosition?
+            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,book_hash,read_at_ms FROM document_positions WHERE book_id=?", [.text(key(bookID))]) {
+                result = DocumentPosition(locator: try coordinate($0,start:0), hash:text($0,10),readAt:date($0,11) ?? Date(timeIntervalSince1970:0))
+            }
+            return result
+        }
+    }
+    func saveDocumentPosition(bookID: UUID, hash: String, locator: DocumentLocator, readAt: Date) throws {
+        try locked {
+            guard hash.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil else { throw DocumentError.invalidPosition }
+            var matches = false
+            try query("SELECT format FROM books WHERE local_id=?",[.text(key(bookID))]) { matches = text($0,0) == locator.format }
+            guard matches else { throw DocumentError.invalidPosition }
+            try execute("INSERT INTO document_positions(book_id,book_hash,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,read_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET book_hash=excluded.book_hash,format=excluded.format,locator_version=excluded.locator_version,page_index=excluded.page_index,page_count=excluded.page_count,page_y=excluded.page_y,resource=excluded.resource,spine_index=excluded.spine_index,spine_count=excluded.spine_count,text_offset=excluded.text_offset,text_length=excluded.text_length,read_at_ms=excluded.read_at_ms",[.text(key(bookID)),.text(hash)] + (try coordinateValues(locator)) + [nullableDate(readAt)])
+        }
+    }
+    func documentBookmarks(bookID: UUID) throws -> [DocumentBookmark] {
+        try locked {
+            var result:[DocumentBookmark] = []
+            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,local_id,excerpt,created_at_ms FROM document_bookmarks WHERE book_id=? ORDER BY COALESCE(page_index,spine_index),COALESCE(page_y,text_offset)",[.text(key(bookID))]) {
+                guard let id = UUID(uuidString:text($0,10)) else { return }
+                result.append(DocumentBookmark(id:id,locator:try coordinate($0,start:0),excerpt:text($0,11),createdAt:date($0,12) ?? .distantPast))
+            }
+            return result
+        }
+    }
+    func addDocumentBookmark(bookID: UUID, locator: DocumentLocator, excerpt: String) throws {
+        try locked {
+            do {
+                try execute("INSERT INTO document_bookmarks(local_id,book_id,position_key,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,excerpt,created_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[.text(key(UUID())),.text(key(bookID)),.text(locator.positionKey)] + (try coordinateValues(locator)) + [.text(excerpt),.int(milliseconds(.now))])
+            } catch let error as LocalDatabaseError {
+                if case .sqlite(let message) = error, message.contains("UNIQUE") { throw BookmarkError.duplicatePosition }
+                throw error
+            }
+        }
+    }
+    func removeDocumentBookmark(id: UUID) throws { try locked { try execute("DELETE FROM document_bookmarks WHERE local_id=?",[.text(key(id))]) } }
 }

@@ -6,11 +6,11 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Purpose
 
-管理可离线访问的个人 TXT 书库。
+管理可离线访问的个人书库。现有格式为 TXT，PDF/EPUB 导入与管理扩展随对应格式阅读能力交付。
 
 ## Business Behavior
 
-导入 TXT 到本地书库，查看书籍、修改书名/作者并删除本地书籍。
+导入支持格式的文件到本地书库，查看书籍、修改书名/作者并删除本地书籍。新增格式范围见 [PDF / EPUB 阅读需求](../multi-format-reading.md)。
 
 ## Rules
 
@@ -18,7 +18,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Data
 
-书籍标识、书名、来源文件名、作者、文件大小、编码、阅读位置与最后阅读时间。
+书籍标识、格式、书名、来源文件名、作者、文件大小、按格式定义的阅读位置与最后阅读时间；编码适用于 TXT，不强制套用到所有格式。新格式数据是待实施扩展，不表示当前 Schema 已具有这些字段。
 
 ## API / Contract
 
@@ -35,11 +35,13 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 | Client | Status | Notes |
 |---|---|---|
 | Android | implemented | 批量导入与完整字节去重；书架区分横滑、纵向滚动、点击及长按，长按显示删除入口，仍需确认；20 本上限及重复策略仅为该端扩展 |
-| iOS | implemented | 已有侧滑编辑/删除、删除确认和管理模式；长按入口及手势验收属于后续交互完善，见 [iOS 交互需求](../clients/ios-interaction-requirements.md) |
+| iOS | implemented | 已有侧滑、原生长按删除、删除确认和管理模式；交互的本版本验收见 [iOS 交互需求](../clients/ios-interaction-requirements.md) |
 | macOS | planned | 仅有基础阅读/书库方向，尚无 target |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
+
+本表 implemented 对应已交付的 TXT 书库；PDF/EPUB 混合书架与导入已有实现，格式限制和验收由两项格式能力及 0.13 开发验证记录追踪。
 
 ## Source
 

@@ -12,7 +12,8 @@ let package = Package(
         .library(name: "AppleShared", targets: ["AppleShared"]),
     ],
     targets: [
-        .target(name: "AppleShared"),
+        .systemLibrary(name: "CZlib"),
+        .target(name: "AppleShared", dependencies: ["CZlib"], resources: [.process("Resources")]),
         .testTarget(name: "AppleSharedTests", dependencies: ["AppleShared"]),
     ]
 )

@@ -14,11 +14,13 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-书签归属具体本地书籍，位置使用原始文件字节 offset。同一本书、同一 offset 只保留一个书签；重复添加提示“当前位置已有书签”，不新建或替换原记录。不以显示百分比、页码或摘要判重，见 [Decision 0008](../decisions/0008-bookmark-position-uniqueness.md)。支持单独删除选中的书签，不影响书籍、其他书签、本地或云端阅读进度及阅读时间；具体交互由各端决定，见 [Decision 0009](../decisions/0009-delete-individual-bookmark.md)。
+当前实现为 TXT；0.13.0 已确认扩展 PDF/EPUB 本地书签，按对应格式的稳定定位保存与跳转，见 [多格式阅读需求](../multi-format-reading.md)。
+
+书签归属具体本地书籍，TXT 使用原始字节 offset，PDF 使用页面及必要页内锚点，EPUB 使用正文资源及内容锚点。同一本书、同一规范化位置只保留一个书签；重复添加提示“当前位置已有书签”，不新建或替换原记录。不以显示百分比、客户端排版页码或摘要判重；PDF 的文档页面属于其定位的一部分，定位规范化须跨端一致，见 [Decision 0008](../decisions/0008-bookmark-position-uniqueness.md)。支持单独删除选中的书签，不影响书籍、其他书签、本地或云端阅读进度及阅读时间；具体交互由各端决定，见 [Decision 0009](../decisions/0009-delete-individual-bookmark.md)。
 
 ## Data
 
-书签标识、书籍标识、offset、创建时间；摘要是可选展示数据。
+书签标识、书籍标识、格式及定位版本、对应格式的位置、创建时间；摘要是可选展示数据。重排和缓存清除不改变位置，失效定位提示不可跳转而非定位到书首。
 
 ## API / Contract
 
@@ -34,13 +36,15 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 同位置去重、单条删除确认及最后一条删除后的空列表 |
-| iOS | implemented | 同位置判重并保留原记录、重复提示、单条删除及空列表；历史重复记录不自动清理 |
+| Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
 
 ## Source
+
+- 用户确认先 PDF，密码输入及 PDF/EPUB 搜索/书签/复制/同步纳入 0.13.0；见 [Decision 0017](../decisions/0017-multi-format-release-scope.md)。
 
 - [apps/android/app/src/main/java/com/xlib/txtreader/BookmarkStore.java](../../../apps/android/app/src/main/java/com/xlib/txtreader/BookmarkStore.java)
 - [apps/ios/XLibReader/Persistence/LibraryStore.swift](../../../apps/ios/XLibReader/Persistence/LibraryStore.swift)
@@ -49,3 +53,5 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 ## Related Capabilities
 
 CAP-LIBRARY、CAP-READING，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。
+
+2026-10-21 开发实现及验证证据：[0.13 开发验证记录](../plans/0.13.0-validation.md)。实现状态不表示发布或真机性能验收。

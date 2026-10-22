@@ -6,7 +6,7 @@
 
 ## Implemented Capabilities
 
-CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PREFERENCES，以及 Shared Optional 的 CAP-SYNC-IDENTITY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL；candidate CAP-AUTO-PAGING、CAP-TEXT-COPY 有实现。正文复制含页内长按持续拖动、端点微调及主动复制/取消，临时选区不写正式进度。见 [矩阵](../matrix/capability-matrix.md)。
+CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTITY 的 TXT 基线已实现。CAP-SEARCH、CAP-BOOKMARK、CAP-TEXT-COPY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL 的 TXT 基线有实现，新格式已有独立阅读器和类型化同步实现；candidate CAP-AUTO-PAGING 有实现。正文复制含页内长按持续拖动、端点微调及主动复制/取消，临时选区不写正式进度。见 [矩阵](../matrix/capability-matrix.md)。
 
 ### Product Capability 实现
 
@@ -29,25 +29,27 @@ CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PR
 
 书签重复错误传递至页面；导航中断加载后返回可恢复加载，离开阅读停止自动翻页。任务取消、凭据串行写入、隔离 UI 测试入口属于 F. Implementation Detail。既有自动化结果及真实服务验收边界见 [CURRENT](../../CURRENT.md)，不以隔离服务测试代替真实云端验收。
 
-## Partial Capabilities
+## 多格式实现与验证
 
-当前确认范围无已知未实现项。0.11.0 双端真机跨设备接续及 iOS 真机发布链已由用户确认通过；0.11.0 清单仍是 draft，用户确认不等于本仓库已经发布或部署，证据边界见 [P8 验收记录](../../architecture/p8-system-validation.md)。
+PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。2026-10-22 补齐打开失败重试、后台/快速导航隔离、搜索取消、EPUB 字体与宽度重排恢复、两章缓存，以及书签错误不关闭面板。真实界面覆盖密码重试/取消/重开、搜索预览返回、书签判重/删除及双格式长按拖动。见 [iOS 完成记录](../plans/0.13.0-ios-validation.md) 与 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟大文档已有测量，代表性真机性能和版本验收待完成，开发版本保持 0.12.0。
 
 ## 阅读时间与数据兼容
 
 新导入书籍使用现有 Date 格式中的 Unix 时间 0 表示未知/未读，书架显示“暂无阅读记录”；未知时间不上传。打开后仍先比较云端，拒绝跳转继续保留未知时间，接受跳转保留云端真实时间，正式实际位移才生成本地阅读时间。导入伪阅读时间的实现冲突已修复，能力定义不变。
 
-不更改 Schema、API 或已有历史时间；对早期版本产生的错误时间不做推测清零。数据基线覆盖未读值持久化/重开、元数据编辑不改时间、真实时间保存和重开。同步回归覆盖准备期、原地停留、首次位移以及较早的真实云端进度。验收记录见 [CURRENT](../../CURRENT.md)。
+TXT 历史时间保持原样；对早期版本产生的错误时间不做推测清零。数据基线覆盖未读值持久化/重开、元数据编辑不改时间、真实时间保存和重开。同步回归覆盖准备期、原地停留、首次位移以及较早的真实云端进度。验收记录见 [CURRENT](../../CURRENT.md)。
 
-## Planned Capabilities
+## 交付状态与剩余验收
 
-本轮没有新 Capability。用户已安排下一步完善已有能力的交互，详细范围、现有实现与验收条件见 [iOS 阅读交互需求](ios-interaction-requirements.md)：
+CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，支持子集内的功能开发、模拟器界面及跨端定位测试已完成；代表性真机、长期内存和最终版本验收仍待完成，见 [iOS 完成记录](../plans/0.13.0-ios-validation.md)。不改变 TXT 的平台交互。
 
-- CAP-LIBRARY：补充书架长按删除入口及手势互斥；保留已有侧滑、确认和管理模式。
-- CAP-READING：用户已确认保留两位小数双滚轮与“前往”确认，完善位置调整反馈和主题可见性；调整滚轮仅改变待选择值，确认后执行定位。
-- candidate CAP-TEXT-COPY：先核验已实现的页内持续拖动、端点、复制/取消及进度隔离，发现缺口再修复。
+既有交互需求归入 [0.13.0 计划 R013-06](../plans/0.13.0.md)，已执行本版本模拟器回归。详细范围与验收条件见 [iOS 阅读交互需求](ios-interaction-requirements.md)：
 
-这些是已有能力的客户端完善计划，不表示所有业务能力未实现，也不要求复制 Android 尺寸或布局。
+- CAP-LIBRARY：原生长按删除入口、侧滑收起、手势互斥、确认/取消及管理模式回归通过。
+- CAP-READING：保留两位小数双滚轮与“前往”；实时选择预览、确认定位及重开恢复回归通过。
+- CAP-TEXT-COPY（active Shared Optional）：页内持续拖动、主动复制/取消、剪贴板与进度隔离回归通过。
+
+这些沿用已有能力定义，具体字体、尺寸和布局由 iOS 独立实现。
 
 ## Unsupported Capabilities
 

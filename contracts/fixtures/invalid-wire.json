@@ -113,5 +113,46 @@
         "requestId": "x"
       }
     }
+  },
+  {
+    "id": "unknown-document-version",
+    "schema": "DocumentProgressSyncRequest",
+    "value": {
+      "items": [
+        {
+          "bookHash": "6dc33ee9a2f245bf2fa3afc62a12ad01e90c8699c8111c9fc7388f48c42b560f",
+          "fileSize": 963,
+          "locator": {
+            "format": "pdf",
+            "version": 2,
+            "page": 1,
+            "pageCount": 2,
+            "y": 0.123457
+          },
+          "readAtMs": 1700000000000
+        }
+      ]
+    }
+  },
+  {
+    "id": "document-position-with-byte-offset",
+    "schema": "DocumentProgressSyncRequest",
+    "value": {
+      "items": [
+        {
+          "bookHash": "6dc33ee9a2f245bf2fa3afc62a12ad01e90c8699c8111c9fc7388f48c42b560f",
+          "fileSize": 963,
+          "locator": {
+            "format": "pdf",
+            "version": 1,
+            "page": 1,
+            "pageCount": 2,
+            "y": 0.123457,
+            "offset": 1
+          },
+          "readAtMs": 1700000000000
+        }
+      ]
+    }
   }
 ]

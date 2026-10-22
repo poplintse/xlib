@@ -8,6 +8,7 @@ import { Database } from "./database.js";
 import { ApiError, sendApiError } from "./errors.js";
 import { registerMetrics } from "./metrics.js";
 import { ProgressService } from "./progress-service.js";
+import { DocumentProgressService, documentSyncSchema } from "./document-progress.js";
 import {
   deviceIdParamsSchema,
   firstValidationMessage,
@@ -84,6 +85,7 @@ export async function buildApp(
   });
   const authService = new AuthService(database, config);
   const progressService = new ProgressService(database);
+  const documents = new DocumentProgressService(database);
   const startSyncLimiter = new StartSyncRateLimiter();
 
   await app.register(rateLimit, {
@@ -100,7 +102,7 @@ export async function buildApp(
 
   app.addHook("onRequest", async (request, reply) => {
     reply.header("X-Request-Id", request.id);
-    if (request.url.startsWith("/v1")) reply.header("Cache-Control", "no-store");
+    if (/^\/v[12](\/|$)/.test(request.url)) reply.header("Cache-Control", "no-store");
     if (
       config.enforceHttps &&
       request.url !== "/health" &&
@@ -183,6 +185,21 @@ export async function buildApp(
       return reply.status(204).send();
     },
   );
+
+  app.get("/v2/progress/:bookHash/:fileSize", { config: { rateLimit: businessLimit(120) } }, async request =>
+    documents.get(await requireAuth(request, authService), parse(progressBookParamsSchema, request.params)));
+  app.post("/v2/progress/sync", { config: { rateLimit: businessLimit(120) } }, async request => {
+    const auth = await requireAuth(request, authService);
+    const input = request.body as { items?: unknown[] } | undefined;
+    if (Array.isArray(input?.items) && input.items.length > 100)
+      throw new ApiError(413, "BATCH_TOO_LARGE", "a progress batch can contain at most 100 items");
+    return documents.sync(auth, parse(documentSyncSchema, request.body));
+  });
+  app.delete("/v2/progress/:bookHash/:fileSize", { config: { rateLimit: businessLimit(10) } }, async (request, reply) => {
+    const auth = await requireAuth(request, authService);
+    await progressService.deleteBook(auth, parse(progressBookParamsSchema, request.params));
+    return reply.status(204).send();
+  });
 
   app.setNotFoundHandler((request, reply) => {
     sendApiError(new ApiError(404, "NOT_FOUND", "resource was not found"), request, reply);

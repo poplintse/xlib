@@ -14,6 +14,8 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
+当前实现覆盖 TXT；0.13.0 随 PDF/EPUB 同步补齐新格式单书删除入口及会话行为。文件身份不变，复用单书删除语义，不增加书库或全身份删除。
+
 删除以当前认证身份和 bookHash + fileSize 限定范围，不影响其他书籍云端进度、身份、设备、本地书籍、书签或阅读位置与时间。缺少书籍标识不得退化为全量删除。用户入口需明确选中书籍及云端删除范围。见 [Decision 0010](../decisions/0010-delete-cloud-progress-per-book.md)。
 
 删除成功后，发起删除客户端在本次阅读会话暂停该书上传，本地阅读和进度保存继续。周期同步、手动刷新、网络恢复或同步会话重建不解除暂停；退出该书并重新打开，完成阅读前比较、必要选择及定位后，新正式阅读会话才恢复同步。非当前阅读书籍不产生补传任务。本规则不代表其他设备的阅读会话被全局暂停。
@@ -38,9 +40,9 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 单书删除入口、上传/删除串行、会话暂停及关闭重开恢复，包含协调器回归测试 |
-| iOS | implemented | 本书删除入口及确认、上传/删除串行、阅读会话暂停与关闭重开恢复；协调器和隔离 UI 测试通过，指定双端真机单书删除流程由用户确认通过 |
-| Backend | implemented | 单书范围限定和幂等 204 已实现，运行验收见 CURRENT |
+| Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| Backend | implemented | 按文件身份单书限定和幂等 204 已实现；无需格式渲染；新协议并发/兼容回归为待验证交付依赖，运行验收见 CURRENT |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
 
@@ -56,3 +58,5 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 ## Related Capabilities
 
 CAP-SYNC-IDENTITY、CAP-PROGRESS-SYNC，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。
+
+2026-10-21 开发实现及验证证据：[0.13 开发验证记录](../plans/0.13.0-validation.md)。实现状态不表示发布或真机性能验收。

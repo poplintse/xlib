@@ -17,6 +17,7 @@ final class LibraryController {
     List<Book> books() { return Collections.unmodifiableList(books); }
     void load() { books.clear(); books.addAll(store.load()); }
     void add(Book book) { books.add(0, book); }
+    void withdrawUnpublished(Book book) { books.remove(book); }
     void edit(Book book, String title, String author) { book.title = title; book.author = author; }
     boolean save(Book preserved, long offset, float progress) { return store.save(books, preserved, offset, progress); }
     void delete(Book book) {

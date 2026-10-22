@@ -14,9 +14,11 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
+当前实现为 TXT；0.13.0 已确认扩展到 PDF/EPUB。下述共同搜索规则继续适用，命中使用格式原生定位：TXT 为原文字节位置、PDF 为页面及文本位置、EPUB 为正文资源及内容锚点。按正文阅读顺序检索，不以渲染屏幕页号排序；跨格式提取/断行到原文定位映射须通过样本验证。无文本层或文本提取受限时明确说明，不自动执行 OCR 或绕过保护。
+
 临时阅读不覆盖正式进度、不作为正式进度上传。
 
-书内搜索统一不区分大小写，例如 hello 匹配 Hello 和 HELLO；命中仍定位到原文字节位置并保留原文，见 [Decision 0006](../decisions/0006-search-case-insensitive.md)。
+书内搜索统一不区分大小写，例如 hello 匹配 Hello 和 HELLO；命中仍定位到对应格式原文位置并保留原文，见 [Decision 0006](../decisions/0006-search-case-insensitive.md)。
 
 搜索不重叠命中：每次从上一命中的结束位置继续查找，相邻但不重叠的命中正常保留；分段和分批不改变此语义，见 [Decision 0007](../decisions/0007-search-non-overlapping-matches.md)。
 
@@ -28,7 +30,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Data
 
-查询文本、本次搜索固定原起点、当前搜索范围与续查位置、命中原始字节 offset、上下文、临时阅读位置。
+查询文本、本次搜索固定原起点、当前搜索范围与续查位置、命中的格式定位（TXT 字节 offset / PDF 页面文本位置 / EPUB 内容锚点）、上下文、临时阅读位置。
 
 ## API / Contract
 
@@ -44,13 +46,15 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 已覆盖匹配、字素簇计数、续查及手动回绕；额外提供起搜前选书首的候选扩展，尚不提升为共同规则 |
-| iOS | implemented | 分批续查、用户主动回绕、Unicode 计数及临时阅读隔离已补齐；验证见 CURRENT |
+| Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
 
 ## Source
+
+- 用户确认先 PDF，密码输入及 PDF/EPUB 搜索/书签/复制/同步纳入 0.13.0；见 [Decision 0017](../decisions/0017-multi-format-release-scope.md)。
 
 - [apps/ios/XLibReader/Search/SearchService.swift](../../../apps/ios/XLibReader/Search/SearchService.swift)
 - [apps/ios/XLibReader/Search/SearchView.swift](../../../apps/ios/XLibReader/Search/SearchView.swift)
@@ -59,3 +63,5 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 ## Related Capabilities
 
 CAP-READING，参见 [能力索引](README.md)；未决差异见 [初始化决策](../decisions/0001-capability-baseline-and-open-questions.md)。
+
+2026-10-21 开发实现及验证证据：[0.13 开发验证记录](../plans/0.13.0-validation.md)。实现状态不表示发布或真机性能验收。

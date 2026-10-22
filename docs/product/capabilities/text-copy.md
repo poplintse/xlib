@@ -1,8 +1,8 @@
 # CAP-TEXT-COPY
 
-Status: candidate
+Status: active
 Type: Shared Optional Capability
-Introduced From: Android 正文选取复制实现（fcd06a1）；Android/iOS 后续页内拖动实现（17276cd）补充实现证据。
+Introduced From: Android 正文复制及双端页内拖动实现；用户明确将 PDF/EPUB 复制纳入 0.13.0 后确认正式可选能力，见 Decision 0017。
 
 ## Purpose
 
@@ -14,7 +14,9 @@ Introduced From: Android 正文选取复制实现（fcd06a1）；Android/iOS 后
 
 ## Rules
 
-当前候选范围保留选中文本及换行，不附加书名、页码或位置信息，不向 XLib 后端上传正文。跨页选取和其他导出形式未纳入范围。
+当前实现为 TXT；0.13.0 已明确交付 PDF/EPUB 正文选取复制。普通文本 PDF 及支持的 EPUB 提供可用复制；无文本层、权限禁止或不可提取内容明确提示，不自动 OCR、复制图片或绕过保护，见 [多格式阅读需求](../multi-format-reading.md)。
+
+复制范围保留选中文本及换行，不附加书名、页码或位置信息，不向 XLib 后端上传正文。跨页选取和其他导出形式未纳入范围。
 
 ## Data
 
@@ -28,21 +30,23 @@ Introduced From: Android 正文选取复制实现（fcd06a1）；Android/iOS 后
 
 空正文、字符边界、取消选择、页面变化；选区不得混淆为持久化字节进度。
 
-## Promotion Condition
+## Scope Decision
 
-第二个客户端需要此能力时，重新评估共同复制语义、选区范围和产品交付承诺。iOS 现已有实现，满足重新评估的触发条件，但实现数量不自动构成 active 的产品决定；在明确正式交付范围前保持 candidate。不能因某端已有实现就要求其他端复制其交互。
+[Decision 0017](../decisions/0017-multi-format-release-scope.md) 基于用户明确的多格式交付要求提升为 active，而非因为已有双端代码自动升格。Android/iOS 在本版本范围内交付，其他端仍未评估；选文手势和 UI 不传播。
 
 ## Client Implementations
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | implemented | 当前页内长按后持续拖动扩选、松手后锚点微调及复制；交互及真机验收范围见客户端说明 |
-| iOS | implemented | 已有页内长按拖动、双锚点、主动复制/取消及选择时停止自动翻页；有单元和 UI 测试源码，本次未重新执行真机验收 |
+| Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
 | Backend | unsupported | 本地文本操作，不承担正文复制职责 |
 
 其他客户端尚未评估，见矩阵。iOS 后续核验清单见 [交互需求](../clients/ios-interaction-requirements.md)。
 
 ## Source
+
+- 用户确认先 PDF，密码输入及 PDF/EPUB 搜索/书签/复制/同步纳入 0.13.0；见 [Decision 0017](../decisions/0017-multi-format-release-scope.md)。
 
 - [Android 阅读交互](../../../apps/android/README.md)
 - [ReaderPageTextView](../../../apps/android/app/src/main/java/com/xlib/txtreader/ReaderPageTextView.java)
@@ -53,3 +57,5 @@ Introduced From: Android 正文选取复制实现（fcd06a1）；Android/iOS 后
 ## Related Capabilities
 
 [CAP-READING](reading.md)、[CAP-AUTO-PAGING](auto-paging.md)。
+
+2026-10-21 开发实现及验证证据：[0.13 开发验证记录](../plans/0.13.0-validation.md)。实现状态不表示发布或真机性能验收。

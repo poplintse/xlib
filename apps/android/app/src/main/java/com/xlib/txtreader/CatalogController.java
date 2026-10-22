@@ -28,6 +28,7 @@ final class CatalogController {
     List<Bookmark> bookmarks(Book book) { return bookmarks.load(book.id); }
     void deleteBookmark(Bookmark bookmark) { bookmarks.delete(bookmark); }
     void generate(Book book, Enabled enabled, boolean onlyMissing, Listener listener) {
+        if (!"txt".equals(book.format)) return;
         worker.execute(() -> {
             TocDocument result = null;
             Exception failure = null;

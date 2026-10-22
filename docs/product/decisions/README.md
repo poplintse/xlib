@@ -17,5 +17,7 @@
 - [0013 搜索到书末后由用户选择从开头继续](0013-search-wrap-with-user-choice.md)：用户已确认。
 - [0014 搜索关键词按用户感知字符计数](0014-search-query-character-count.md)：用户已确认，去首尾空白后 2–32 个字符。
 - [0015 强制经过 SQLite 迁移基线后再升级](0015-mandatory-sqlite-migration-baseline.md)：用户已确认 0.10.0 为强制中间版本，未来不长期支持 0.9.0 直升最新版。
+- [0016 多格式阅读与渐进式交付](0016-multi-format-reading-scope.md)：用户确认 PDF/EPUB、Android 先行且验证后实施 iOS；0.13.0 范围进一步由 0017 明确，兼容子集仍需验证。
 
 已有 [docs/DECISIONS.md](../../DECISIONS.md) 的 D-001～D-008 保留原编号和历史，不复制成新决策。发现过期或冲突时相互链接，不通过删掉旧记录掩盖变化。
+- [0017 多格式 0.13.0 范围与复制升格](0017-multi-format-release-scope.md)：先 PDF，密码输入与搜索/书签/复制/进度同步纳入；复制升为 active Shared Optional，协议待协同实施。

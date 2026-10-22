@@ -2,7 +2,7 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-release_version="${RELEASE_VERSION:-0.11.0}"
+release_version="${RELEASE_VERSION:-0.12.0}"
 snapshot_dir="$(mktemp -d "${TMPDIR:-/tmp}/xlib-alpha-versions.XXXXXX")"
 before="$snapshot_dir/before"
 after="$snapshot_dir/after"

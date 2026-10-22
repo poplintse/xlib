@@ -55,7 +55,7 @@ final class SyncApiClient implements SyncTransport {
         JSONObject returnedDevice = response.getJSONObject("device");
         if (!deviceId.equals(requiredString(returnedDevice, "deviceId"))
                 || !"android".equals(requiredString(returnedDevice, "platform"))
-                || requiredString(returnedDevice, "deviceName").length() > 20) {
+                || requiredString(returnedDevice, "deviceName").length() > 80) {
             throw new ProtocolException("invalid registered device");
         }
         return new StartSyncResponse(token, normalizedEmail);
@@ -153,7 +153,7 @@ final class SyncApiClient implements SyncTransport {
         if (!hash.matches("[0-9a-f]{64}") || fileSize <= 0L || offset < 0L
                 || offset > fileSize || !Double.isFinite(progress) || progress < 0d
                 || progress > 1d || readAtMs < 0L || version.isEmpty()
-                || !isUuid(sourceDeviceId) || sourceDeviceName.length() > 20
+                || !isUuid(sourceDeviceId) || sourceDeviceName.length() > 80
                 || !(platform.equals("android") || platform.equals("ios"))) {
             throw new ProtocolException("invalid progress state");
         }
@@ -162,7 +162,7 @@ final class SyncApiClient implements SyncTransport {
                 sourceDeviceId, sourceDeviceName, platform, 0L, null);
     }
 
-    private JSONObject requestJson(String method, String path, JSONObject body, String token,
+    JSONObject requestJson(String method, String path, JSONObject body, String token,
                                    String deviceId) throws Exception {
         HttpResult result = execute(method, path, body, token, deviceId);
         if (result.status < 200 || result.status >= 300) throw apiError(result);
@@ -170,7 +170,7 @@ final class SyncApiClient implements SyncTransport {
         return new JSONObject(new String(result.body, StandardCharsets.UTF_8));
     }
 
-    private void requestNoContent(String method, String path, String token,
+    void requestNoContent(String method, String path, String token,
                                   String deviceId) throws Exception {
         HttpResult result = execute(method, path, null, token, deviceId);
         if (result.status < 200 || result.status >= 300) throw apiError(result);

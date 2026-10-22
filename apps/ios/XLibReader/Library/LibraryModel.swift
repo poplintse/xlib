@@ -25,7 +25,7 @@ final class LibraryModel {
     }
 
     func importBook(from url: URL) async {
-        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Import TXT")
+        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Import book")
         defer {
             if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
         }
@@ -52,7 +52,7 @@ final class LibraryModel {
     }
 
     func generateTOC(ids: Set<UUID>) async {
-        let targets = books.filter { ids.contains($0.id) && !booksWithTOC.contains($0.id) }
+        let targets = books.filter { ids.contains($0.id) && $0.format == "txt" && !booksWithTOC.contains($0.id) }
         guard !targets.isEmpty else { return }
         tocBusyBookIDs.formUnion(targets.map(\.id))
         defer { tocBusyBookIDs.subtract(targets.map(\.id)) }
@@ -74,7 +74,7 @@ final class LibraryModel {
     }
 
     func regenerateTOC(ids: Set<UUID>) async {
-        let targets = books.filter { ids.contains($0.id) && booksWithTOC.contains($0.id) }
+        let targets = books.filter { ids.contains($0.id) && $0.format == "txt" && booksWithTOC.contains($0.id) }
         guard !targets.isEmpty else { return }
         tocBusyBookIDs.formUnion(targets.map(\.id))
         defer { tocBusyBookIDs.subtract(targets.map(\.id)) }

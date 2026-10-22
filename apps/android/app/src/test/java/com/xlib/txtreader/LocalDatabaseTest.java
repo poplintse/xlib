@@ -67,6 +67,39 @@ public class LocalDatabaseTest {
         assertTrue(new File(book.path).exists());
     }
 
+    @Test public void v2UpgradePreservesTxtAndSeparatesTypedBookmarksAndProgress() throws Exception {
+        database=LocalDatabase.open(context,preferences);
+        Book txt=book(301L,managedBook("mixed-txt.txt","原有正文"),3L,42L);
+        assertTrue(database.saveBooks(List.of(txt),null,0,0));assertTrue(database.addBookmark(txt.id,2L));
+        new ReadingPreferences(database).setReadingFontSize(23f);
+        database.close();database=null;
+        SQLiteDatabase raw=writableDatabase();
+        raw.execSQL("drop table document_bookmarks");raw.execSQL("drop table document_positions");
+        raw.execSQL("alter table books drop column format");raw.execSQL("pragma user_version=2");raw.close();
+        database=LocalDatabase.open(context,preferences);
+        Book restored=database.loadBooks().get(0);assertEquals("txt",restored.format);assertEquals(3,restored.offset);assertEquals(42,restored.updatedAt);
+        assertEquals(1,database.loadBookmarks(txt.id).size());assertEquals(23f,new ReadingPreferences(database).readingFontSize(),0);
+        Book pdf=book(302L,managedBook("mixed-pdf.pdf","test PDF bytes"),0L,0L);pdf.format="pdf";
+        Book epub=book(303L,managedBook("mixed-epub.epub","test EPUB bytes"),0L,0L);epub.format="epub";
+        assertTrue(database.saveBooks(List.of(txt,pdf,epub),null,0,0));
+        DocumentLocator p=DocumentLocator.pdf(1,5,.25),e=DocumentLocator.epub("OPS/a.xhtml",1,3,4,10);
+        database.saveDocumentPosition(pdf,p,"ab".repeat(32),60);database.saveDocumentPosition(epub,e,"cd".repeat(32),70);
+        assertTrue(database.addDocumentBookmark(pdf.id,p));assertFalse(database.addDocumentBookmark(pdf.id,p));
+        assertTrue(database.addDocumentBookmark(epub.id,e));
+        database.close();database=LocalDatabase.open(context,preferences);
+        List<Book> books=database.loadBooks();assertEquals(epub.id,books.get(0).id);assertEquals(e,books.get(0).locator);assertEquals(70,books.get(0).updatedAt);
+        assertEquals(0,books.get(0).offset);assertEquals(p,database.documentBookmarks(pdf.id).get(0).locator);
+        database.deleteBook(pdf);assertTrue(database.documentBookmarks(pdf.id).isEmpty());assertTrue(database.documentBookmarks(epub.id).size()==1);
+        assertTrue(new File(txt.path).exists());assertTrue(new File(epub.path).exists());
+    }
+
+    @Test public void startupCleansInterruptedImportsAndPreservesPublishedAndUnknownFiles()throws Exception{
+        database=LocalDatabase.open(context,preferences);
+        File retained=managedBook("400-kept.epub","source"),orphan=managedBook("401-orphan.epub","orphan"),temporary=managedBook("402-copy.pdf.tmp","partial"),unknown=managedBook("manual.txt","keep");
+        Book b=book(400,retained,0,0);b.format="epub";assertTrue(database.saveBooks(List.of(b),null,0,0));
+        database.cleanupInterruptedImports();assertTrue(retained.exists());assertTrue(unknown.exists());assertFalse(orphan.exists());assertFalse(temporary.exists());
+    }
+
     @Test public void freshDatabaseWithoutMigrationLedgerDoesNotDeleteLegacyData() throws Exception {
         preferences.edit().putString("books", "unmigrated").putString("future_key", "keep").commit();
         LocalDatabase database = LocalDatabase.open(context, preferences);
@@ -218,6 +251,10 @@ public class LocalDatabaseTest {
         ledger.put("imported_rows", 1);
         raw.insertOrThrow("legacy_migrations", null, ledger);
         raw.execSQL("drop table legacy_cleanup");
+        // Reconstruct the historical schema rather than only lowering user_version.
+        raw.execSQL("drop table document_bookmarks");
+        raw.execSQL("drop table document_positions");
+        raw.execSQL("alter table books drop column format");
         raw.execSQL("pragma user_version=1");
         raw.close();
     }

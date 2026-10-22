@@ -10,8 +10,10 @@ Client Implementations 使用 implemented / partial / planned / unsupported；�
 
 ## Active
 
-- [CAP-LIBRARY](library.md)：本地 TXT 书库。
-- [CAP-READING](reading.md)：离线阅读与位置恢复。
+- [CAP-LIBRARY](library.md)：本地书库；当前 TXT，新格式随对应阅读能力交付。
+- [CAP-READING](reading.md)：离线阅读与按格式定义的位置恢复；当前 TXT 基线已实现。
+- [CAP-PDF-READING](pdf-reading.md)：PDF 版面阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
+- [CAP-EPUB-READING](epub-reading.md)：EPUB 内容阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
 - [CAP-SEARCH](search.md)：书内搜索与临时阅读。
 - [CAP-TOC](toc.md)：目录生成与定位。
 - [CAP-BOOKMARK](bookmark.md)：本地书签。
@@ -20,9 +22,10 @@ Client Implementations 使用 implemented / partial / planned / unsupported；�
 - [CAP-PROGRESS-SYNC](progress-sync.md)：可选阅读进度同步。
 - [CAP-CLOUD-DATA-CONTROL](cloud-data-control.md)：单书云端进度删除；Android/iOS 入口与会话行为已实现，指定双端真机流程由用户确认，证据边界见 [P8 验收记录](../../architecture/p8-system-validation.md)。
 
+- [CAP-TEXT-COPY](text-copy.md)：正文选取复制，用户已明确 PDF/EPUB 的 0.13.0 交付，升为 active Shared Optional；TXT 双端已有实现，新格式已有实现与模拟器验证。
+
 ## Candidate
 
 - [CAP-AUTO-PAGING](auto-paging.md)：自动翻页，已存在但尚无独立跨端承诺。
-- [CAP-TEXT-COPY](text-copy.md)：正文选取复制，Android/iOS 均有页内拖动实现；正式跨端交付范围仍待确认，不自动升为 active。
 
 离线能力由愿景明确为阅读前提，归入 CAP-READING，不因通用示例将其降为可选能力。后台调度不等于独立“后台同步产品”；缓存窗口、字节映射和限流是实现细节。

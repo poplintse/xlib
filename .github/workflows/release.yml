@@ -6,7 +6,7 @@ on:
       release:
         description: Monorepo release manifest version
         required: true
-        default: 0.11.0
+        default: 0.12.0
   push:
     tags:
       - "*.*.*"
@@ -104,6 +104,9 @@ jobs:
       - run: ./scripts/build-ios-debug.sh
         env:
           XLIB_DERIVED_DATA: ${{ runner.temp }}/xlib-derived-data/ios-debug
+      - name: Snapshot iOS versions after the build-number increment
+        run: |
+          shasum -a 256 apps/ios/XLibReader.xcodeproj/project.pbxproj apps/ios/XLibReader/Resources/Info.plist > "${RUNNER_TEMP}/xlib-ios-versions.sha256"
       - name: Test iOS unit and UI targets
         shell: bash
         run: |
@@ -124,7 +127,7 @@ jobs:
             -parallel-testing-enabled NO \
             test
       - name: Verify iOS tests did not change versions
-        run: git diff --exit-code -- apps/ios/XLibReader.xcodeproj/project.pbxproj apps/ios/XLibReader/Resources/Info.plist
+        run: shasum -a 256 -c "${RUNNER_TEMP}/xlib-ios-versions.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: xlib-ios-simulator-debug-${{ needs.verify.outputs.release }}

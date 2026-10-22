@@ -6,11 +6,11 @@
 
 ## Implemented Capabilities
 
-CAP-LIBRARY、CAP-READING、CAP-SEARCH、CAP-TOC、CAP-BOOKMARK、CAP-READING-PREFERENCES；本版本同时实现 Shared Optional Capability：CAP-SYNC-IDENTITY、CAP-CLOUD-DATA-CONTROL；CAP-PROGRESS-SYNC 为 partial，见下方契约差异。candidate CAP-AUTO-PAGING、CAP-TEXT-COPY 有实现但无跨端交付承诺。见 [矩阵](../matrix/capability-matrix.md)。done 表示代码及自动化覆盖，不等于真机或发布验收通过。
+CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTITY 的 TXT 基线已实现；CAP-SEARCH、CAP-BOOKMARK、CAP-TEXT-COPY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL 的 TXT 基线有实现，新格式扩展已实现并完成模拟器与隔离服务验证。candidate CAP-AUTO-PAGING 有实现但无正式跨端交付承诺。见 [矩阵](../matrix/capability-matrix.md)。done 表示代码及自动化覆盖，不等于真机或发布验收通过。
 
-## Partial Capabilities
+## 多格式实现与验证
 
-CAP-PROGRESS-SYNC：**implementation vs capability conflict**。进度响应解析将来源设备名称限制为 20 个字符，而后端登记允许 80，OpenAPI DeviceSummary 未设置该上限。合法长名称设备产生的进度可能被 Android 拒绝。P1 仅发现并记录该兼容缺陷，不缩窄产品定义或修改客户端行为。0.11.0 指定双端真机接续流程已由用户确认通过，但没有覆盖或消除这个长名称兼容缺陷。
+PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。支持范围与设备测试见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。大文档与代表性真机性能验收待完成，开发版本保持 0.12.0。
 
 ## 能力实现与验证范围
 
@@ -42,7 +42,7 @@ CAP-PROGRESS-SYNC：**implementation vs capability conflict**。进度响应解�
 | 阅读进度条反馈与可见性 | A. Existing Product Capability：CAP-READING；控件样式属 F. Implementation Detail | 左侧从固定 0% 改为当前滑块值，显示一位小数，拖动立即更新，翻页/程序定位同步；明暗主题均提供完整轨道及已读段反差，轨道 6dp、滑块 20dp |
 | 批量导入与重复内容跳过 | A. Existing Product Capability：CAP-LIBRARY | 单次去重 URI 后最多 20 本，超限整批拒绝；逐本完成，单项失败不阻断后续；完整字节相同则跳过，不覆盖旧数据。跨端批量上限、重复策略尚未确认 |
 | 搜索前选择从书首开始 | A. Existing Product Capability：CAP-SEARCH 的候选扩展 | 默认仍从当前页起搜；主动选书首则只搜一遍全书；切换范围清空结果、保留输入，不改正式进度。尚未成为其他客户端要求 |
-| 选取并复制正文 | C. Candidate Capability：CAP-TEXT-COPY | 当前页内原文复制；长按后持续按住可双向扩选，回到原词恢复初始选区，松手显示复制/取消，再用端点微调；不改正式进度，不上传正文 |
+| 选取并复制正文 | D. Shared Optional Capability：CAP-TEXT-COPY | 当前页内原文复制；长按后持续按住可双向扩选，回到原词恢复初始选区，松手显示复制/取消，再用端点微调；不改正式进度，不上传正文 |
 | 阶段门控、配置隔离、单书云端删除 | D. Shared Optional Capability 的已有实现 | 分别归入 CAP-PROGRESS-SYNC、CAP-SYNC-IDENTITY、CAP-CLOUD-DATA-CONTROL，不新增能力 |
 | 占位卡片、系统多选、选区拖动锚点与应用内复制浮层 | F. Implementation Detail | 分别服务于导入或复制；正文不启动系统 ActionMode/context 菜单，拖动时隐藏浮层、松手重定位，返回先取消选区。进入选区停止自动翻页，取消不自动恢复。不是独立平台 Feature |
 
@@ -52,7 +52,7 @@ CAP-PROGRESS-SYNC：**implementation vs capability conflict**。进度响应解�
 
 ## Planned Capabilities
 
-尚无明确的逐项新增能力承诺，不自动从其他客户端复制计划。
+CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，格式阅读实现与跨端定位测试已完成；后续版本验收见 [0.13 记录](../plans/0.13.0-validation.md)。不改变 TXT 的平台交互。
 
 ## Unsupported Capabilities
 
@@ -73,3 +73,5 @@ P7.1–P7.3 已在 0.11.0 draft 完成：业务 Store 只访问 SQLite；Schema 
 StaticLayout、连续缓存与分页窗口均属技术实现。具体原生交互见 [reader](../../features/reader.md)，存储约束见 [Local Storage Contract](../../architecture/local-storage-contract.md)，实现边界见 [architecture](../../architecture.md)。源码位于 [apps/android](../../../apps/android/)。
 
 搜索使用固定版本 ICU4J，以兼容 min SDK 23 的用户感知字符计数；需在发布验收关注包体及低端设备开销。详细检查结果统一见 [CURRENT](../../CURRENT.md)。不自动继承其他客户端的平台专属 Feature。
+
+来源设备名称响应校验已与契约对齐为最多 80 个字符；新增互通测试覆盖超过 20 字符的合法名称。

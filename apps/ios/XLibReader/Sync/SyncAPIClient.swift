@@ -10,6 +10,10 @@ struct SyncAPIClient: Sendable {
     var deleteDevice: @Sendable (_ deviceID: UUID, _ authorization: SyncAuthorization) async throws -> Void
     var health: @Sendable () async throws -> Bool
 
+    var pullDocument: @Sendable (SyncBookKey, SyncAuthorization) async throws -> DocumentPullResponse = { _, _ in throw SyncAPIError.notConfigured }
+    var syncDocument: @Sendable (DocumentSyncRequest, SyncAuthorization) async throws -> DocumentSyncResponse = { _, _ in throw SyncAPIError.notConfigured }
+    var deleteDocument: @Sendable (SyncBookKey, SyncAuthorization) async throws -> Void = { _, _ in throw SyncAPIError.notConfigured }
+
     static func live(bundle: Bundle = .main, session: URLSession = .shared) -> SyncAPIClient {
         live(address: SyncServerConfiguration.resolvedAddress(bundle: bundle), session: session)
     }
@@ -57,6 +61,15 @@ struct SyncAPIClient: Sendable {
             health: {
                 let response: SyncHealthResponse = try await transport.send(method: "GET", path: "health")
                 return response.status == "ok"
+            },
+            pullDocument: { key, authorization in
+                try await transport.send(method: "GET", path: "v2/progress/\(key.bookHash)/\(key.fileSize)", authorization: authorization)
+            },
+            syncDocument: { request, authorization in
+                try await transport.send(method: "POST", path: "v2/progress/sync", body: request, authorization: authorization)
+            },
+            deleteDocument: { key, authorization in
+                try await transport.sendWithoutResponse(method: "DELETE", path: "v2/progress/\(key.bookHash)/\(key.fileSize)", authorization: authorization)
             }
         )
     }

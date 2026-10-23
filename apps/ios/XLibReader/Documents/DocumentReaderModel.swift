@@ -35,12 +35,17 @@ final class DocumentReaderModel {
     private(set) var searching = false
     private(set) var searchExhausted = false
     private(set) var searchWrapped = false
+    var searchCanWrap: Bool { searchExhausted && !searchWrapped && searchHasPrefix }
+    private var searchHasPrefix = false
+    private var originalPDFBoxes: [Int: CGRect] = [:]
     var query = ""
     var error: String?
     var needsPassword = false
     var passwordError = false
     var remote: DocumentRemoteState?
     var selection = ""
+    private let cropState: PDFCropState
+    var pdfCrop: PDFCropSettings { cropState.settings }
     private var key: SyncBookKey?
     private var active = true
     private var generation = UUID()
@@ -58,8 +63,9 @@ final class DocumentReaderModel {
     private var openGeneration = UUID()
     private var pendingNavigation: (locator: DocumentLocator, readAt: Date, completion: (@MainActor () -> Void)?)?
 
-    init(book: Book, store: LibraryStore, sync: ProgressSyncCoordinator) {
+    init(book: Book, store: LibraryStore, sync: ProgressSyncCoordinator, cropState: PDFCropState = PDFCropState()) {
         self.book = book; self.store = store; self.sync = sync; readAt = book.updatedAt
+        self.cropState = cropState
     }
     func open() async {
         guard !closed else { return }
@@ -67,6 +73,7 @@ final class DocumentReaderModel {
         generation = UUID(); navigationGeneration = UUID(); pendingNavigation = nil
         cancelSearch(); timer?.cancel(); timer = nil; remote = nil; temporary = false; selection = ""
         loading = true; ready = false; command = nil; openFailure = nil; error = nil
+        originalPDFBoxes.removeAll()
         do {
             let url = await store.url(for: book)
             let format = book.format
@@ -198,6 +205,14 @@ final class DocumentReaderModel {
         guard let current, epub != nil else { return }
         selection = ""; command = Command(locator:current)
     }
+    func setPDFCrop(_ value: PDFCropSettings) {
+        guard pdf != nil, ready else { return }
+        let value = value.normalized()
+        guard value != pdfCrop else { return }
+        cropState.settings = value; selection = ""
+        // Redisplay, never navigate: cropping is not a reading event.
+        if let current { command = Command(locator: current) }
+    }
     func addBookmark() async {
         guard let current else { return }
         do {
@@ -215,6 +230,39 @@ final class DocumentReaderModel {
         case .epub(_, let i, _, let o, _): return "第 \(i + 1) 章 · 字符 \(o) · \(String(format:"%.2f",locator.progress * 100))%"
         }
     }
+    /// Cache before display-only cropping changes PDFKit's page boxes.
+    func originalPDFBounds(_ page: PDFPage) -> CGRect {
+        guard let pdf else { return page.bounds(for: .cropBox) }
+        let index = pdf.index(for: page)
+        if let box = originalPDFBoxes[index] { return box }
+        let box = page.bounds(for: .cropBox)
+        originalPDFBoxes[index] = box
+        return box
+    }
+
+    /// PDFKit text offsets and search ranges are UTF-16. Use the displayed
+    /// vertical axis, not the cropped/zoomed viewport, to keep locators stable.
+    static func pdfSearchOffset(page: PDFPage, y: Double, original: CGRect) -> Int {
+        guard y > 0 else { return 0 }
+        let length = min(page.numberOfCharacters, (page.string as NSString?)?.length ?? 0)
+        guard y < 1 else { return length }
+        let rotation = (page.rotation % 360 + 360) % 360
+        for index in 0..<length {
+            let rect = page.characterBounds(at: index)
+            guard !rect.isEmpty, !rect.isNull else { continue }
+            let bottom: Double
+            switch rotation {
+            case 90: bottom = (rect.maxX - original.minX) / original.width
+            case 180: bottom = (rect.maxY - original.minY) / original.height
+            case 270: bottom = (original.maxX - rect.minX) / original.width
+            default: bottom = (original.maxY - rect.minY) / original.height
+            }
+            // Include a line intersecting the top edge, but never text above it.
+            if bottom > y { return index }
+        }
+        return length
+    }
+
     func search(reset: Bool = false, wrap: Bool = false, fromBeginning: Bool = false) {
         cancelSearch()
         query = query.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -224,9 +272,18 @@ final class DocumentReaderModel {
             hits = []; searchWrapped = false; searchExhausted = false; searchQuery = query
             var offset = 0
             if case .epub(_,_,_,let o,_) = current { offset = o }
-            searchCursor = DocumentTextSearch(unit:fromBeginning ? 0 : current?.unit ?? 0,offset:fromBeginning ? 0 : offset)
+            if case .pdf(let index,_,let y) = current, let page = pdf?.page(at:index) {
+                offset = Self.pdfSearchOffset(page:page,y:y,original:originalPDFBounds(page))
+            }
+            let unit = fromBeginning ? 0 : current?.unit ?? 0
+            if fromBeginning { offset = 0 }
+            searchHasPrefix = unit > 0 || offset > 0
+            searchCursor = DocumentTextSearch(unit:unit,offset:offset)
         }
-        if wrap { searchCursor?.wrap(); searchWrapped = true }
+        if wrap {
+            guard searchCanWrap else { return }
+            searchCursor?.wrap(); searchWrapped = true
+        }
         searching = true; let query = query
         let request = UUID(); searchGeneration = request
         searchTask = Task {

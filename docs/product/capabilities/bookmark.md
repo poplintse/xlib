@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-当前实现为 TXT；0.13.0 已确认扩展 PDF/EPUB 本地书签，按对应格式的稳定定位保存与跳转，见 [多格式阅读需求](../multi-format-reading.md)。
+当前实现覆盖 TXT 与支持子集内的 PDF/EPUB 本地书签，按对应格式的稳定定位保存与跳转，见 [多格式阅读需求](../multi-format-reading.md)。
 
 书签归属具体本地书籍，TXT 使用原始字节 offset，PDF 使用页面及必要页内锚点，EPUB 使用正文资源及内容锚点。同一本书、同一规范化位置只保留一个书签；重复添加提示“当前位置已有书签”，不新建或替换原记录。不以显示百分比、客户端排版页码或摘要判重；PDF 的文档页面属于其定位的一部分，定位规范化须跨端一致，见 [Decision 0008](../decisions/0008-bookmark-position-uniqueness.md)。支持单独删除选中的书签，不影响书籍、其他书签、本地或云端阅读进度及阅读时间；具体交互由各端决定，见 [Decision 0009](../decisions/0009-delete-individual-bookmark.md)。
 

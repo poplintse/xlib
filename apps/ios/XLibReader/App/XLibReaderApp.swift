@@ -151,6 +151,13 @@ struct XLibReaderApp: App {
                     )
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                #if DEBUG
+                if let value = ProcessInfo.processInfo.environment["XLIB_UI_TEST_ID"], UUID(uuidString: value) != nil {
+                    UITestClipboardProbe()
+                }
+                #endif
+            }
         }
     }
 }

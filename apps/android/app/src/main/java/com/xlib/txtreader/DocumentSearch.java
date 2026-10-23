@@ -2,14 +2,19 @@ package com.xlib.txtreader;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Fixed-origin, non-overlapping, resumable search. The provider owns source coordinates. */
 final class DocumentSearch {
+    interface Cancellation { boolean isCancelled(); }
     interface Source {
         int units();
         String text(int unit) throws Exception;
         DocumentLocator locator(int unit, int offset) throws Exception;
+        default String text(int unit, Cancellation cancelled) throws Exception { return text(unit); }
+        default DocumentLocator locator(int unit, int offset, Cancellation cancelled) throws Exception { return locator(unit, offset); }
     }
     static final class Hit {
         final DocumentLocator locator;
@@ -19,7 +24,10 @@ final class DocumentSearch {
     }
     private volatile boolean cancelled;
     void cancel(){cancelled=true;}
+    private boolean isCancelled() { return cancelled || Thread.currentThread().isInterrupted(); }
+    private void checkCancelled() throws InterruptedException { if (isCancelled()) throw new InterruptedException(); }
     final String query;
+    private final Pattern pattern;
     final int originUnit, originOffset;
     int unit, offset;
     boolean wrapped, needsWrap, complete;
@@ -27,6 +35,7 @@ final class DocumentSearch {
         query = SearchTextRules.normalize(input);
         int count = SearchTextRules.characterCount(query);
         if (count < 2 || count > 32) throw new IllegalArgumentException("请输入 2–32 个字符");
+        pattern = SearchTextRules.pattern(query);
         this.originUnit = unit = originUnit; this.originOffset = offset = originOffset;
     }
     boolean wrap() {
@@ -35,25 +44,35 @@ final class DocumentSearch {
     }
     List<Hit> next(Source source) throws Exception {
         List<Hit> result = new ArrayList<>();
+        checkCancelled();
         if (complete || needsWrap) return result;
-        while (unit < source.units()) {
-            if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            if (wrapped && unit > originUnit) { complete = true; return result; }
-            String text = source.text(unit);
-            int boundary = wrapped && unit == originUnit ? Math.min(originOffset, text.length()) : text.length();
-            Matcher matcher = SearchTextRules.pattern(query).matcher(text);
-            matcher.region(Math.min(offset, boundary), boundary);
-            while (matcher.find()) {
-                int start = matcher.start(), end = matcher.end();
-                result.add(new Hit(source.locator(unit, start), text.substring(ReaderTextSelection.boundary(text,Math.max(0,start-30)), ReaderTextSelection.nextBoundary(text,Math.min(text.length(),end+30))),start,end));
-                offset = end;
-                if (result.size() == 200) return result;
+        try {
+            while (unit < source.units()) {
+                checkCancelled();
+                if (wrapped && unit > originUnit) { complete = true; return result; }
+                String text = source.text(unit, this::isCancelled);
+                checkCancelled();
+                int boundary = wrapped && unit == originUnit ? Math.min(originOffset, text.length()) : text.length();
+                Matcher matcher = pattern.matcher(text);
+                matcher.region(Math.min(offset, boundary), boundary);
+                while (matcher.find()) {
+                    checkCancelled();
+                    int start = matcher.start(), end = matcher.end();
+                    DocumentLocator locator = source.locator(unit, start, this::isCancelled);
+                    checkCancelled();
+                    result.add(new Hit(locator, text.substring(ReaderTextSelection.boundary(text,Math.max(0,start-30)), ReaderTextSelection.nextBoundary(text,Math.min(text.length(),end+30))),start,end));
+                    offset = end;
+                    if (result.size() == 200) return result;
+                }
+                if (wrapped && unit == originUnit) { complete = true; return result; }
+                unit++; offset = 0;
             }
-            if (wrapped && unit == originUnit) { complete = true; return result; }
-            unit++; offset = 0;
+            if (wrapped || (originUnit == 0 && originOffset == 0)) complete = true;
+            else needsWrap = true;
+            return result;
+        } catch (CancellationException cancelledExtraction) {
+            if (isCancelled()) throw new InterruptedException();
+            throw cancelledExtraction;
         }
-        if (wrapped || (originUnit == 0 && originOffset == 0)) complete = true;
-        else needsWrap = true;
-        return result;
     }
 }

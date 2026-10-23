@@ -27,6 +27,9 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -36,6 +39,7 @@ public class PdfReaderFlowTest {
     private LocalDatabase database;
     private ActivityController<DocumentReaderActivity> controller;
     @Before public void setup() throws Exception {
+        PdfCropSettings.reset();
         context = RuntimeEnvironment.getApplication(); context.deleteDatabase("xlib.db");
         context.getSharedPreferences("xlib_reader", 0).edit().clear().commit();
         database = LocalDatabase.open(context, context.getSharedPreferences("xlib_reader", 0));
@@ -43,6 +47,7 @@ public class PdfReaderFlowTest {
     @After public void teardown() throws Exception {
         if (controller != null) controller.pause().stop().destroy();
         database.close();
+        PdfCropSettings.reset();
     }
     private Book book(String password) throws Exception {
         File directory = new File(context.getFilesDir(), "books"); directory.mkdirs();
@@ -59,6 +64,10 @@ public class PdfReaderFlowTest {
     private static Object field(Object o, String name) {
         try { Field f = o.getClass().getDeclaredField(name); f.setAccessible(true); return f.get(o); }
         catch (Exception e) { throw new AssertionError(e); }
+    }
+    private static void call(Object object,String name,Class<?>[] signature,Object...arguments) {
+        try {java.lang.reflect.Method method=object.getClass().getDeclaredMethod(name,signature);method.setAccessible(true);method.invoke(object,arguments);}
+        catch(Exception failure){throw new AssertionError(failure);}
     }
     private static void waitFor(BooleanSupplier condition) throws Exception {
         long end = System.nanoTime() + 15_000_000_000L;
@@ -89,12 +98,185 @@ public class PdfReaderFlowTest {
         waitFor(() -> ShadowAlertDialog.getLatestAlertDialog() != null && ShadowAlertDialog.getLatestAlertDialog().isShowing());
         assertFalse((boolean) field(activity, "ready")); assertEquals(0, database.loadBooks().get(0).updatedAt);
         AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        button(activity.getWindow().getDecorView(),"PDF 裁边").performClick();
+        assertSame(dialog,ShadowAlertDialog.getLatestAlertDialog());assertEquals(PdfCropSettings.defaults(),PdfCropSettings.current());
         EditText input = findInput(dialog.getWindow().getDecorView()); input.setText("wrong"); dialog.getButton(-1).performClick();
         final AlertDialog previous = dialog;
         waitFor(() -> ShadowAlertDialog.getLatestAlertDialog() != previous && ShadowAlertDialog.getLatestAlertDialog().isShowing());
         dialog = ShadowAlertDialog.getLatestAlertDialog(); findInput(dialog.getWindow().getDecorView()).setText("reader-test-only"); dialog.getButton(-1).performClick();
         waitFor(() -> field(field(activity, "pdfView"), "page") != null);
         assertEquals(0, database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void openingPageCannotBeInterruptedByReaderActionsBeforeTheRendererAcknowledges() throws Exception {
+        Book b=book(null);
+        controller=Robolectric.buildActivity(DocumentReaderActivity.class,
+                new Intent(context,DocumentReaderActivity.class).putExtra("bookId",b.id));
+        DocumentReaderActivity activity=controller.get();
+        ExecutorService worker=(ExecutorService)field(activity,"worker");
+        CountDownLatch parseGate=new CountDownLatch(1);
+        worker.execute(()->{try{parseGate.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        controller.setup();
+        // Block rendering after parsing, before allowing its UI callback to run.
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        parseGate.countDown();
+        assertTrue(entered.await(5,TimeUnit.SECONDS));
+        try {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue((boolean)field(activity,"opening"));
+            button(activity.getWindow().getDecorView(),"下一页").performClick();
+            button(activity.getWindow().getDecorView(),"搜索").performClick();
+            button(activity.getWindow().getDecorView(),"书签").performClick();
+            assertNull(field(activity,"search"));assertNull(field(activity,"sync"));
+            assertEquals(0,database.loadBooks().get(0).updatedAt);
+        } finally { release.countDown(); }
+        waitFor(()->field(activity,"sync")!=null);
+        assertEquals(0,((DocumentLocator)field(activity,"position")).page);
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void cancellingAndReplacingQueuedSearchCannotDisplayStaleResultsOrErrors() throws Exception {
+        DocumentReaderActivity activity=launch(book(null));waitFor(()->field(activity,"sync")!=null);
+        ExecutorService worker=(ExecutorService)field(activity,"worker");
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        assertTrue(entered.await(5,TimeUnit.SECONDS));
+        try {
+            call(activity,"beginSearch",new Class<?>[]{String.class,boolean.class},"Hello",true);
+            assertTrue((boolean)field(activity,"searching"));
+            AlertDialog loading=ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("正在搜索文档…",Shadows.shadowOf(loading).getTitle());
+            loading.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse((boolean)field(activity,"searching"));assertNull(field(activity,"search"));assertFalse(loading.isShowing());
+            call(activity,"beginSearch",new Class<?>[]{String.class,boolean.class},"page 3",true);
+        }finally{release.countDown();}
+        waitFor(()->!(boolean)field(activity,"searching"));
+        List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
+        assertEquals(1,hits.size());assertEquals(2,hits.get(0).locator.page);
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void backgroundCancelsQueuedSearchAndDisablesKeepAwakeWithoutSavingProgress() throws Exception {
+        new ReadingPreferences(database).setReadingKeepScreenOn(true);
+        DocumentReaderActivity activity=launch(book(null));waitFor(()->field(activity,"sync")!=null);
+        int keepAwake=android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        assertNotEquals(0,activity.getWindow().getAttributes().flags&keepAwake);
+        ExecutorService worker=(ExecutorService)field(activity,"worker");
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        assertTrue(entered.await(5,TimeUnit.SECONDS));
+        try {
+            call(activity,"beginSearch",new Class<?>[]{String.class,boolean.class},"Hello",true);
+            controller.pause();
+            assertEquals(0,activity.getWindow().getAttributes().flags&keepAwake);
+            assertNull(field(activity,"search"));assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        }finally{release.countDown();}
+        worker.submit(()->{}).get(5,TimeUnit.SECONDS);Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        controller.resume();assertNotEquals(0,activity.getWindow().getAttributes().flags&keepAwake);
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void wholeBookSearchPreviewAndReturnPreserveTheFormalPageAndTime() throws Exception {
+        DocumentReaderActivity activity=launch(book(null));waitFor(()->field(activity,"sync")!=null);
+        button(activity.getWindow().getDecorView(),"下一页").performClick();
+        waitFor(()->database.loadBooks().get(0).locator.page==1);
+        long time=database.loadBooks().get(0).updatedAt;
+        call(activity,"beginSearch",new Class<?>[]{String.class,boolean.class},"Hello",true);
+        waitFor(()->!(boolean)field(activity,"searching"));
+        List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
+        assertEquals(3,hits.size());assertTrue(((DocumentSearch)field(activity,"search")).complete);
+        Shadows.shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(0);
+        waitFor(()->((DocumentLocator)field(activity,"position")).page==0);
+        assertTrue((boolean)field(activity,"temporary"));
+        button(activity.getWindow().getDecorView(),"PDF 裁边").performClick();
+        PdfCropControls crop=(PdfCropControls)findCrop(ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView());
+        ((android.widget.CheckBox)field(crop,"enabled")).setChecked(true);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1,database.loadBooks().get(0).locator.page);assertEquals(time,database.loadBooks().get(0).updatedAt);
+        // The first back cancels the native selection; the next returns to formal reading.
+        activity.onBackPressed();if((boolean)field(activity,"temporary"))activity.onBackPressed();
+        waitFor(()->((DocumentLocator)field(activity,"position")).page==1);
+        assertEquals(time,database.loadBooks().get(0).updatedAt);
+    }
+
+    private static View findCrop(View root){
+        if(root instanceof PdfCropControls)return root;
+        if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){View value=findCrop(((ViewGroup)root).getChildAt(i));if(value!=null)return value;}
+        return null;
+    }
+    @Test public void cropControlsShareAcrossBooksAndReopenWithoutChangingFilePositionTimeOrBookmarks()throws Exception{
+        Book b=book(null);DocumentLocator saved=DocumentLocator.pdf(1,3,.2);
+        String hash=new BookHashCache(database).resolve(b.id,new File(b.path)).bookHash;
+        database.saveDocumentPosition(b,saved,hash,1234);assertTrue(database.addDocumentBookmark(b.id,saved));
+        byte[] original=Files.readAllBytes(new File(b.path).toPath());
+        DocumentReaderActivity activity=launch(database.loadBooks().get(0));waitFor(()->field(activity,"sync")!=null);
+        Object bitmap=field(field(activity,"pdfView"),"page");
+        button(activity.getWindow().getDecorView(),"PDF 裁边").performClick();
+        AlertDialog panel=ShadowAlertDialog.getLatestAlertDialog();PdfCropControls controls=(PdfCropControls)findCrop(panel.getWindow().getDecorView());assertNotNull(controls);
+        android.widget.CheckBox enabled=(android.widget.CheckBox)field(controls,"enabled");
+        android.widget.SeekBar left=(android.widget.SeekBar)field(controls,"left"),right=(android.widget.SeekBar)field(controls,"right");
+        assertFalse(enabled.isChecked());assertFalse(left.isEnabled());assertEquals(10,left.getProgress());assertEquals(10,right.getProgress());
+        enabled.setChecked(true);left.setProgress(30);right.setProgress(0);
+        assertEquals(new PdfCropSettings(true,30,0),PdfCropSettings.current());assertEquals(PdfCropSettings.current(),field(field(activity,"pdfView"),"crop"));
+        assertSame(bitmap,field(field(activity,"pdfView"),"page"));panel.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(saved,database.loadBooks().get(0).locator);assertEquals(1234,database.loadBooks().get(0).updatedAt);assertEquals(1,database.documentBookmarks(b.id).size());
+        assertArrayEquals(original,Files.readAllBytes(new File(b.path).toPath()));assertEquals(hash,new BookHashCache(database).resolve(b.id,new File(b.path)).bookHash);
+        controller.pause().stop().destroy();controller=null;
+        // Another PDF in the same process inherits the display settings.
+        Book other=new Book();other.id=88002;other.format="pdf";other.title=other.sourceName="other.pdf";other.encoding="UTF-8";
+        File target=new File(context.getFilesDir(),"books/other.pdf");Files.write(target.toPath(),original);other.path=target.getAbsolutePath();other.fileSize=target.length();
+        assertTrue(database.saveBooks(List.of(database.loadBooks().get(0),other),null,0,0));
+        DocumentReaderActivity second=launch(other);waitFor(()->field(second,"sync")!=null);
+        assertEquals(new PdfCropSettings(true,30,0),field(field(second,"pdfView"),"crop"));
+        button(second.getWindow().getDecorView(),"PDF 裁边").performClick();panel=ShadowAlertDialog.getLatestAlertDialog();panel.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(panel.isShowing());assertEquals(PdfCropSettings.defaults(),PdfCropSettings.current());
+        assertEquals(PdfCropSettings.defaults(),field(field(second,"pdfView"),"crop"));panel.dismiss();
+        controller.pause().stop().destroy();controller=null;
+        DocumentReaderActivity reopened=launch(b);waitFor(()->field(reopened,"sync")!=null);
+        assertEquals(saved,field(reopened,"position"));assertEquals(1234,database.loadBooks().stream().filter(book->book.id==b.id).findFirst().get().updatedAt);
+    }
+
+    @Test public void failedPdfCanRetryInPlaceAfterFileRecoveryWithoutLosingPositionTimeOrBookmarks() throws Exception {
+        Book b=book(null);
+        DocumentLocator saved=DocumentLocator.pdf(1,3,0);
+        String hash=new BookHashCache(database).resolve(b.id,new File(b.path)).bookHash;
+        database.saveDocumentPosition(b,saved,hash,1234);
+        assertTrue(database.addDocumentBookmark(b.id,saved));
+        File holding=new File(context.getCacheDir(),"recoverable-source.pdf");
+        Files.copy(new File(b.path).toPath(),holding.toPath(),StandardCopyOption.REPLACE_EXISTING);
+        Files.write(new File(b.path).toPath(),"interrupted PDF source".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        DocumentReaderActivity activity=launch(database.loadBooks().get(0));
+        waitFor(()->ShadowAlertDialog.getLatestAlertDialog()!=null&&ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        AlertDialog failed=ShadowAlertDialog.getLatestAlertDialog();
+        assertEquals("重试打开",failed.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+        assertFalse((boolean)field(activity,"ready"));assertNull(field(activity,"sync"));
+        // A second failed attempt remains recoverable in the same Activity.
+        failed.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitFor(()->ShadowAlertDialog.getLatestAlertDialog()!=failed&&ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        assertFalse(activity.isFinishing());
+        Files.move(holding.toPath(),new File(b.path).toPath(),StandardCopyOption.REPLACE_EXISTING);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitFor(()->field(activity,"sync")!=null);
+        assertEquals(saved,field(activity,"position"));assertEquals(1234L,database.loadBooks().get(0).updatedAt);
+        assertEquals(saved,database.loadBooks().get(0).locator);
+        assertEquals(1,database.documentBookmarks(b.id).size());
+    }
+
+    @Test public void failedEncryptedPdfRetryStillRequiresPasswordAndReturnKeepsTheBook() throws Exception {
+        Book b=book("reader-test-only");
+        File holding=new File(context.getCacheDir(),"recoverable-encrypted.pdf");
+        Files.copy(new File(b.path).toPath(),holding.toPath(),StandardCopyOption.REPLACE_EXISTING);
+        Files.write(new File(b.path).toPath(),"interrupted encrypted PDF source".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        DocumentReaderActivity activity=launch(b);
+        waitFor(()->ShadowAlertDialog.getLatestAlertDialog()!=null&&ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        Files.move(holding.toPath(),new File(b.path).toPath(),StandardCopyOption.REPLACE_EXISTING);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitFor(()->"此 PDF 需要密码".contentEquals(Shadows.shadowOf(ShadowAlertDialog.getLatestAlertDialog()).getTitle()));
+        assertFalse((boolean)field(activity,"ready"));assertNull(field(activity,"sync"));
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        waitFor(activity::isFinishing);assertEquals(1,database.loadBooks().size());
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
     }
     private static EditText findInput(View view) {
         if (view instanceof EditText) return (EditText) view;

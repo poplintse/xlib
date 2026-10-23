@@ -23,6 +23,169 @@ import XCTest
         XCTFail("document flow timed out",file:file,line:line);throw DocumentError.unsupported("timeout")
     }
     private func webView(_ view:UIView) -> WKWebView? {if let web = view as? WKWebView {return web};for child in view.subviews {if let web = webView(child) {return web}};return nil}
+    private func pdfView(_ view: UIView) -> PDFView? {
+        if let pdf = view as? PDFView { return pdf }
+        return view.subviews.lazy.compactMap { self.pdfView($0) }.first
+    }
+    private func searchPDF() -> Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x:0,y:0,width:600,height:800)).pdfData { context in
+            context.beginPage()
+            ("needle above" as NSString).draw(at:CGPoint(x:40,y:60),withAttributes:[.font:UIFont.systemFont(ofSize:12)])
+            (String(repeating:"needle ",count:250) as NSString).draw(in:CGRect(x:40,y:600,width:500,height:150),withAttributes:[.font:UIFont.systemFont(ofSize:4)])
+        }
+    }
+    func testPDFSearchUsesPagePositionAndFixedOriginAcrossBatchesAndPreview() async throws {
+        let (root,database,store,sync) = try context()
+        defer {database.closeForTesting();try? FileManager.default.removeItem(at:root)}
+        let url = root.appending(path:"search.pdf");try searchPDF().write(to:url)
+        let book = try await store.importBook(from:url)
+        let model = DocumentReaderModel(book:book,store:store,sync:sync)
+        await model.open();defer {model.close()}
+        model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+        model.userScrolled(.pdf(page:0,pageCount:1,y:0.5))
+        try await waitUntil {model.formal == .pdf(page:0,pageCount:1,y:0.5)}
+        let formal = model.formal, time = model.readAt
+        model.query = "needle";model.search(reset:true)
+        try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,200);XCTAssertFalse(model.searchExhausted)
+        XCTAssertFalse(model.searchCanWrap)
+        model.showHit(try XCTUnwrap(model.hits.first))
+        model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+        model.search();try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,250);XCTAssertTrue(model.searchCanWrap)
+        model.search(wrap:true);try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,251);XCTAssertEqual(model.hits.last?.offset,0)
+        XCTAssertEqual(Set(model.hits).count,251);XCTAssertFalse(model.searchCanWrap)
+        model.search(wrap:true);XCTAssertEqual(model.hits.count,251)
+        XCTAssertEqual(model.formal,formal);XCTAssertEqual(model.readAt,time)
+        model.search(reset:true,fromBeginning:true);try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,200)
+        model.search();try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,251);XCTAssertTrue(model.searchExhausted)
+        XCTAssertFalse(model.searchCanWrap);XCTAssertFalse(model.searchWrapped)
+    }
+    func testPDFSearchOffsetMatchesDisplayedAxisAtAllRotationsAndCropZoom() throws {
+        let document = try XCTUnwrap(PDFDocument(data:searchPDF()))
+        let page = try XCTUnwrap(document.page(at:0))
+        let original = page.bounds(for:.cropBox)
+        let view = PDFView(frame:CGRect(x:0,y:0,width:360,height:640))
+        view.document = document;view.displayBox = .cropBox
+        for rotation in [0,90,180,270] {
+            page.rotation = rotation
+            page.setBounds(original,for:.cropBox)
+            for cropped in [false,true] {
+                page.setBounds(PDFCropSettings(enabled:cropped,left:0.12,right:0.18).bounds(original:original,rotation:rotation),for:.cropBox)
+                view.layoutDocumentView();view.scaleFactor = cropped ? 2 : 0.5
+                let displayed = view.convert(original,from:page)
+                for y in [0.0,0.1,0.5,0.9,1.0] {
+                    let length = min(page.numberOfCharacters,(page.string! as NSString).length)
+                    let expected = y == 0 ? 0 : (0..<length).first { index in
+                        let rect = page.characterBounds(at:index)
+                        return !rect.isEmpty && view.convert(rect,from:page).maxY > displayed.minY + displayed.height * y
+                    } ?? length
+                    XCTAssertEqual(DocumentReaderModel.pdfSearchOffset(page:page,y:y,original:original),expected,"rotation=\(rotation), crop=\(cropped), y=\(y)")
+                }
+            }
+        }
+        view.document = nil
+    }
+    func testEPUBSearchFromBeginningFinishesWithoutWrapAndCurrentOriginCanWrap() async throws {
+        let (root,database,store,sync) = try context()
+        defer {database.closeForTesting();try? FileManager.default.removeItem(at:root)}
+        let book = try await store.importBook(from:fixture("reflow.epub"))
+        let model = DocumentReaderModel(book:book,store:store,sync:sync)
+        await model.open();defer {model.close()}
+        model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+        model.moveUnit(1);model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+        try await waitUntil {model.formal?.unit == 1}
+        let formal = model.formal, time = model.readAt
+        model.query = "needle";model.search(reset:true)
+        try await waitUntil {!model.searching}
+        XCTAssertTrue(model.searchCanWrap)
+        model.search(wrap:true);try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,102);XCTAssertFalse(model.searchCanWrap)
+        model.search(reset:true,fromBeginning:true);try await waitUntil {!model.searching}
+        XCTAssertEqual(model.hits.count,102);XCTAssertTrue(model.searchExhausted)
+        XCTAssertFalse(model.searchCanWrap)
+        model.search(wrap:true);XCTAssertFalse(model.searchWrapped)
+        XCTAssertEqual(model.formal,formal);XCTAssertEqual(model.readAt,time)
+    }
+    func testPDFCropGeometryClampsMarginsAndRespectsRotation() {
+        let original = CGRect(x: 20, y: 30, width: 600, height: 800)
+        var crop = PDFCropSettings(enabled: true, left: 0.10, right: 0.20)
+        XCTAssertEqual(crop.bounds(original: original, rotation: 0), CGRect(x: 80, y: 30, width: 420, height: 800))
+        XCTAssertEqual(crop.bounds(original: original, rotation: 90), CGRect(x: 20, y: 110, width: 600, height: 560))
+        XCTAssertEqual(crop.bounds(original: original, rotation: 180), CGRect(x: 140, y: 30, width: 420, height: 800))
+        XCTAssertEqual(crop.bounds(original: original, rotation: -90), CGRect(x: 20, y: 190, width: 600, height: 560))
+        crop.left = .infinity; crop.right = -1
+        XCTAssertEqual(crop.normalized().left, 0.10); XCTAssertEqual(crop.normalized().right, 0)
+        crop.enabled = false
+        XCTAssertEqual(crop.bounds(original: original, rotation: 90), original)
+    }
+    func testPDFCropIsSharedAcrossBooksAndNotPersisted() async throws {
+        let (root, database, store, sync) = try context()
+        defer { database.closeForTesting(); try? FileManager.default.removeItem(at: root) }
+        let first = try await store.importBook(from: fixture("text-rotated.pdf"))
+        let second = try await store.importBook(from: fixture("text-rotated.pdf"))
+        let settings = SettingsStore(database: database)
+        let firstModel = DocumentReaderModel(book: first, store: store, sync: sync, cropState: settings.pdfCropState)
+        let secondModel = DocumentReaderModel(book: second, store: store, sync: sync, cropState: settings.pdfCropState)
+        await firstModel.open(); await secondModel.open()
+        firstModel.rendererCompleted(try XCTUnwrap(firstModel.command).id, success: true)
+        let crop = PDFCropSettings(enabled: true, left: 0.12, right: 0.18)
+        firstModel.setPDFCrop(crop)
+        XCTAssertEqual(secondModel.pdfCrop, crop)
+        firstModel.close(); secondModel.close()
+        let reopened = DocumentReaderModel(book: second, store: store, sync: sync, cropState: settings.pdfCropState)
+        await reopened.open(); XCTAssertEqual(reopened.pdfCrop, crop); reopened.close()
+        // A new app settings owner starts with defaults even with the same database.
+        XCTAssertEqual(SettingsStore(database: database).pdfCropState.settings, PDFCropSettings())
+    }
+    func testPDFCropChangesDisplayWithoutChangingOriginalProgressOrFile() async throws {
+        let (root, database, store, sync) = try context()
+        defer { database.closeForTesting(); try? FileManager.default.removeItem(at: root) }
+        let book = try await store.importBook(from: fixture("text-rotated.pdf"))
+        let file = await store.url(for: book)
+        let originalData = try Data(contentsOf: file)
+        let state = PDFCropState()
+        let model = DocumentReaderModel(book: book, store: store, sync: sync, cropState: state)
+        await model.open()
+        let document = try XCTUnwrap(model.pdf)
+        let page = try XCTUnwrap(document.page(at: 0))
+        let originalBox = page.bounds(for: .cropBox)
+        let window = try host(PDFReadingSurface(document: document, model: model))
+        defer { window.isHidden = true; window.rootViewController = nil; model.close() }
+        try await waitUntil { model.ready }
+        let formal = model.formal, time = model.readAt
+        let crop = PDFCropSettings(enabled: true, left: 0.12, right: 0.18)
+        model.setPDFCrop(crop)
+        try await waitUntil { page.bounds(for: .cropBox) == crop.bounds(original: originalBox, rotation: page.rotation) }
+        let view = try XCTUnwrap(pdfView(window))
+        let visibleWidth = view.convert(page.bounds(for: .cropBox), from: page).width
+        XCTAssertEqual(visibleWidth, view.bounds.width, accuracy: 2)
+        XCTAssertEqual(view.convert(page.bounds(for: .cropBox), from: page).minX, view.bounds.minX, accuracy: 2)
+        XCTAssertEqual(view.convert(page.bounds(for: .cropBox), from: page).maxX, view.bounds.maxX, accuracy: 2)
+        // Simulate a narrower reader surface, without issuing a navigation command.
+        view.frame.size.width *= 0.75
+        view.setNeedsLayout(); view.layoutIfNeeded()
+        try await waitUntil { abs(view.convert(page.bounds(for: .cropBox), from: page).width - view.bounds.width) < 2 }
+        XCTAssertEqual(view.convert(page.bounds(for: .cropBox), from: page).midX, view.bounds.midX, accuracy: 2)
+        XCTAssertEqual(model.formal, formal); XCTAssertEqual(model.readAt, time)
+        XCTAssertNil(try database.documentPosition(bookID: book.id))
+        XCTAssertEqual(try Data(contentsOf: file), originalData)
+        model.query = "needle"; model.search(reset: true)
+        try await waitUntil { !model.searching }
+        model.showHit(try XCTUnwrap(model.hits.first))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.temporary)
+        XCTAssertEqual(view.convert(page.bounds(for: .cropBox), from: page).midX, view.bounds.midX, accuracy: 2)
+        model.returnToFormal()
+        let reloaded = DocumentReaderModel(book: book, store: store, sync: sync, cropState: state)
+        await reloaded.open(); XCTAssertEqual(reloaded.pdfCrop, crop); reloaded.close()
+        model.setPDFCrop(PDFCropSettings())
+        try await waitUntil { page.bounds(for: .cropBox) == originalBox }
+        XCTAssertEqual(model.formal, formal); XCTAssertEqual(model.readAt, time)
+    }
     func testEPUBOfflineResourcesReflowSelectionTemporarySearchAndReopen() async throws {
         let (root,database,store,sync) = try context();defer{try? FileManager.default.removeItem(at:root)}
         let book = try await store.importBook(from:fixture("reflow.epub"))

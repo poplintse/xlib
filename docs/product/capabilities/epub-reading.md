@@ -4,7 +4,7 @@ Status: active
 Type: Product Capability
 Introduced From: 用户提出新增 EPUB 文档阅读需求，并确认先 Android、验证后 iOS。
 
-当前双端已有支持子集实现及自动化验证，真机/大文档验收待完成，见 [验证记录](../plans/0.13.0-validation.md)。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
+当前双端已有支持子集实现及自动化验证，见 [验证记录](../plans/0.13.0-validation.md)。iOS 已完成六类大文档真机 Release 测量和连续切书测试，复杂真实文件、低端设备及完整内存/数值预算验收仍未完成，见 [真机记录](../plans/0.13.0-ios-device-validation.md)。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
 
 ## Purpose
 
@@ -29,11 +29,11 @@ Introduced From: 用户提出新增 EPUB 文档阅读需求，并确认先 Andro
 
 ## API / Contract
 
-本地阅读不需要新增 HTTP。现行 v1 的 offset/fileSize 比值不代表 EPUB 内容位置。0.13.0 已确认交付跨设备进度，实施前必须定义可互操作的资源/内容定位、定位版本、进度展示和旧 TXT 兼容方案；当前尚未实现该扩展，不能用伪字节位置上传。搜索/书签/复制复用关联能力，不增加书签或正文同步。
+本地阅读不需要 HTTP。TXT v1 的 offset/fileSize 比值不代表 EPUB 内容位置。双端与 Backend 已实现 v2 类型化进度协议，以版本化正文资源和 UTF-16 内容坐标表达 EPUB 位置，并与旧 TXT v1 隔离；不得用伪字节位置上传。定位、派生百分比及有效性校验以 [OpenAPI](../../../contracts/openapi.yaml) 和 [本地存储 Contract](../../architecture/local-storage-contract.md) 为准；互操作证据见 [开发验证记录](../plans/0.13.0-validation.md)。搜索/书签/复制复用关联能力，不增加书签或正文同步。
 
 ## Edge Cases
 
-缺失或损坏的包结构、正文/图片缺失、无目录、重复目录目标、跨章链接、字体不可用、组合字符、章节末尾、变更排版、源文件替换。可重排与固定版式需分别声明支持范围；首期建议仅覆盖可重排文本型 EPUB，加密/DRM、固定版式及媒体交互待确认。
+缺失或损坏的包结构、正文/图片缺失、无目录、重复目录目标、跨章链接、字体不可用、组合字符、章节末尾、变更排版、源文件替换。当前支持无 DRM、可重排的 EPUB 2/3 子集；加密/DRM、固定版式及媒体交互不在本版本承诺范围，详见 [支持边界](../multi-format-reading.md#支持边界与后续验收)。
 
 ## Client Implementations
 

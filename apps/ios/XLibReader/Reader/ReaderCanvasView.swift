@@ -194,6 +194,7 @@ final class ReaderCanvasView: UIView, UIGestureRecognizerDelegate {
         initialWord = nil
         selectionFinalized = false
         draggedHandle = nil
+        accessibilityValue = page?.text
         onSelectionChanged?(ReaderCopySelectionEvent(active: false, selectedText: nil, anchor: nil))
         setNeedsDisplay()
     }
@@ -336,6 +337,20 @@ final class ReaderCanvasView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func drawSelectionHandles(_ range: NSRange, frame: CTFrame, in context: CGContext) {
+#if DEBUG
+        // UI tests drag the actual rendered handles. Fixed normalized points
+        // depend on the device width, wrapping and font metrics.
+        if let id = ProcessInfo.processInfo.environment["XLIB_UI_TEST_ID"], UUID(uuidString: id) != nil,
+           bounds.width > 0, bounds.height > 0,
+           let start = handlePoint(at: range.location, frame: frame),
+           let end = handlePoint(at: NSMaxRange(range), frame: frame),
+           let data = try? JSONSerialization.data(withJSONObject: [
+               "startX": start.x / bounds.width, "startY": start.y / bounds.height,
+               "endX": end.x / bounds.width, "endY": end.y / bounds.height
+           ]) {
+            accessibilityValue = String(decoding: data, as: UTF8.self)
+        }
+#endif
         context.setStrokeColor(UIColor.systemTeal.cgColor)
         context.setFillColor(UIColor.systemTeal.cgColor)
         for (offset, start) in [(range.location, true), (NSMaxRange(range), false)] {

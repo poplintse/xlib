@@ -38,7 +38,7 @@ public final class DocumentReaderActivity extends Activity {
     private String sourceHash;
     private DocumentLocator position, formal;
     private long readAt;
-    private boolean temporary, ready, resumed;
+    private boolean temporary, ready, resumed, opening;
     private volatile boolean destroyed;
     private int generation;
     private PdfPageView pdfView;
@@ -47,6 +47,10 @@ public final class DocumentReaderActivity extends Activity {
     private FrameLayout content;
     private boolean dark;
     private DocumentSearch search;
+    private DocumentSearch.Source activeSearchSource;
+    private boolean searching;
+    private AlertDialog searchDialog;
+    private String lastSearchQuery = "";
     private DocumentSearch.Hit selectedSearchHit;
     private final List<DocumentSearch.Hit> searchHits = new ArrayList<>();
     private DocumentSyncSession sync;
@@ -78,7 +82,7 @@ public final class DocumentReaderActivity extends Activity {
         content = new FrameLayout(this);
         pdfView = new PdfPageView(this, new PdfPageView.Listener() {
             public void selectionChanged(boolean selected) { if (copy != null) { copy.setVisibility(selected ? View.VISIBLE : View.GONE); cancel.setVisibility(selected ? View.VISIBLE : View.GONE); } }
-            public void panned(double y) { if (position != null && !temporary && ready && (sync == null || sync.canRead())) { position = DocumentLocator.pdf(position.page, position.pageCount, y); commit(position, null); updateStatus(); } }
+            public void panned(double y) { if (resumed && position != null && !temporary && ready && !opening && (sync == null || sync.canRead())) { position = DocumentLocator.pdf(position.page, position.pageCount, y); commit(position, null); updateStatus(); } }
         });
         content.addView(pdfView, new FrameLayout.LayoutParams(-1, -1));
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -94,15 +98,27 @@ public final class DocumentReaderActivity extends Activity {
         LinearLayout bottom = row();
         bottom.addView(button("epub".equals(book.format)?"上一章":"上一页", () -> step(-1))); bottom.addView(button("epub".equals(book.format)?"跳章":"跳页", this::jump));
         bottom.addView(button("epub".equals(book.format)?"下一章":"下一页", () -> step(1)));
-        if ("epub".equals(book.format)) { bottom.addView(button("目录", this::showToc)); bottom.addView(button("排版", this::preferences)); } bottom.addView(button("同步", this::showSync));
+        if ("epub".equals(book.format)) { bottom.addView(button("目录", this::showToc)); bottom.addView(button("排版", this::preferences)); }
+        else bottom.addView(button("PDF 裁边", this::showPdfCrop));
+        bottom.addView(button("同步", this::showSync));
         android.widget.HorizontalScrollView navigation=new android.widget.HorizontalScrollView(this); navigation.addView(bottom); root.addView(navigation); setContentView(root);
     }
     private LinearLayout row() { LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); return row; }
     private Button button(String title, Runnable action) { Button b = new Button(this); b.setText(title); b.setTextSize(13); b.setMinWidth(0); b.setMinimumWidth(0); b.setOnClickListener(v -> action.run()); return b; }
     private int dp(int value) { return UiKit.dp(this, value); }
 
+    private void showPdfCrop() {
+        if (!ready || opening || pdf == null) return;
+        clearSelection();
+        PdfCropControls controls = new PdfCropControls(this, dark, settings -> pdfView.crop(settings));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("PDF 裁边").setView(controls)
+                .setPositiveButton("完成", null).setNeutralButton("恢复原页", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> controls.reset());
+    }
+
     private void openPdf(String password, boolean retry) {
-        ready = false; status.setText("正在打开…"); final int request = ++generation;
+        opening = true; ready = false; status.setText("正在打开…"); final int request = ++generation;
         worker.execute(() -> {
             try {
                 if (sourceHash == null) sourceHash = new BookHashCache(database).resolve(book.id, new File(book.path)).bookHash;
@@ -115,13 +131,13 @@ public final class DocumentReaderActivity extends Activity {
                     if (destroyed || request != generation) { close(opened); return; }
                     pdf = opened;
                     if (position == null) position = formal = DocumentLocator.pdf(0, pdf.pageCount, 0);
-                    if (!"pdf".equals(position.format) || position.pageCount != pdf.pageCount) { error("保存的位置与文档不匹配", true); return; }
+                    if (!"pdf".equals(position.format) || position.pageCount != pdf.pageCount) { openFailure("保存的位置与文档不匹配，已有数据保留。"); return; }
                     database.saveDocumentPosition(book, formal, sourceHash, readAt);
                     ready = true;
-                    navigate(position, false, null, success -> { if(success) startSync(); });
+                    navigate(position, false, null, success -> { if(success) { opening=false; startSync(); } });
                 });
             } catch (InvalidPasswordException error) { main.post(() -> { if (!destroyed && request == generation) password(retry || password != null); }); }
-            catch (Exception error) { main.post(() -> { if (!destroyed && request == generation) error("无法打开：文档损坏、格式/加密不支持或资源不足。已有位置已保留。", true); }); }
+            catch (Exception error) { main.post(() -> { if (!destroyed && request == generation) openFailure("无法打开：文档损坏、格式/加密不支持或资源不足。已有位置已保留。"); }); }
         });
     }
     private void startSync() {
@@ -138,8 +154,9 @@ public final class DocumentReaderActivity extends Activity {
                     });
                     if (resumed) sync.resume();
     }
-    private void clearSelection() { if (epubView != null) epubView.clearSelection(); else pdfView.clearSelection(); }
+    private void clearSelection() { if (epubView != null) epubView.clearSelection(); else if(pdfView!=null)pdfView.clearSelection(); }
     private void openEpub() {
+        opening=true; ready=false;
         final int request=++generation; status.setText("正在打开 EPUB…");
         worker.execute(() -> {
             try {
@@ -152,16 +169,16 @@ public final class DocumentReaderActivity extends Activity {
                     if(destroyed||request!=generation){try{opened.close();}catch(Exception ignored){}return;}
                     epub=opened;
                     if(position==null)position=formal=epub.locator(0,0);
-                    if(!epub.valid(position)){error("保存的位置与 EPUB 不匹配，已保留原状态",true);return;}
+                    if(!epub.valid(position)){openFailure("保存的位置与 EPUB 不匹配，已保留原状态。");return;}
                     epubView=new EpubPageView(this,epub,new EpubPageView.Listener(){
-                        public void moved(int offset){if(!ready||temporary||(sync!=null&&!sync.canRead()))return;int safe=ReaderTextSelection.boundary(epub.chapters.get(position.spineIndex).text,offset);position=epub.locator(position.spineIndex,safe);commit(position,null);updateStatus();}
+                        public void moved(int offset){if(!resumed||!ready||opening||temporary||(sync!=null&&!sync.canRead()))return;int safe=ReaderTextSelection.boundary(epub.chapters.get(position.spineIndex).text,offset);position=epub.locator(position.spineIndex,safe);commit(position,null);updateStatus();}
                         public void selected(String text){epubSelection=text;copy.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);cancel.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);}
                         public void link(String href){followLink(href);}
                     });
                     content.removeAllViews(); content.addView(epubView,new FrameLayout.LayoutParams(-1,-1));ready=true;
-                    navigate(position,false,null,success->{if(success){database.saveDocumentPosition(book,formal,sourceHash,readAt);startSync();}});
+                    navigate(position,false,null,success->{if(success){opening=false;database.saveDocumentPosition(book,formal,sourceHash,readAt);startSync();}});
                 });
-            }catch(Exception failure){main.post(()->{if(!destroyed&&request==generation)error("EPUB 无法打开：结构/资源损坏、超出限额或格式暂不支持。已有数据保留。",true);});}
+            }catch(Exception failure){main.post(()->{if(!destroyed&&request==generation)openFailure("EPUB 无法打开：结构/资源损坏、超出限额或格式暂不支持。已有数据保留。");});}
         });
     }
     private void followLink(String href) {
@@ -180,11 +197,11 @@ public final class DocumentReaderActivity extends Activity {
             error("链接目标不在支持的正文范围内",false);
         }catch(Exception e){error("链接无法打开",false);}
     }
-    private void showToc(){if(!ready||epub==null)return;String[] labels=new String[epub.toc.size()];for(int i=0;i<labels.length;i++)labels[i]=epub.toc.get(i).title;
+    private void showToc(){if(!ready||opening||epub==null)return;String[] labels=new String[epub.toc.size()];for(int i=0;i<labels.length;i++)labels[i]=epub.toc.get(i).title;
         if(labels.length==0){error("此 EPUB 没有有效内置目录，可继续按正文顺序阅读",false);return;}
         new AlertDialog.Builder(this).setTitle("内置目录").setItems(labels,(d,w)->{EpubDocument.Toc target=epub.toc.get(w);navigate(epub.locator(target.chapter,target.offset),true);}).setNegativeButton("关闭",null).show();}
     private void preferences(){
-        if(!ready||epub==null)return;ReadingPreferences p=new ReadingPreferences(database);
+        if(!ready||opening||epub==null)return;ReadingPreferences p=new ReadingPreferences(database);
         String[] options={"减小字号","增大字号","减小行距","增大行距","字体",dark?"浅色正文":"深色正文"};
         new AlertDialog.Builder(this).setTitle("EPUB 排版").setItems(options,(d,w)->{
             if(w<2)p.setReadingFontSize(p.readingFontSize()+(w==0?-1:1));
@@ -192,11 +209,40 @@ public final class DocumentReaderActivity extends Activity {
             else if(w==4){
                 String[] fonts={"系统","衬线","等宽","无衬线","仿宋（设备支持时）"};
                 new AlertDialog.Builder(this).setTitle("正文字体").setItems(fonts,(dialog,index)->{p.setReadingFontFamily(index);navigate(position,false);}).show();return;
-            }else dark=!dark;
+            }else {
+                dark=!dark;
+                p.setAppTheme(dark?ReaderSettingsOptions.THEME_DARK:ReaderSettingsOptions.THEME_LIGHT);
+            }
             navigate(position,false);
         }).show();
     }
     private static void close(PdfDocument document) { if (document != null) try { document.close(); } catch (Exception ignored) { } }
+    private void openFailure(String message) {
+        opening=false; ready=false;
+        if (isFinishing() || destroyed) return;
+        status.setText("打开失败");
+        new AlertDialog.Builder(this).setTitle("无法打开文档").setMessage(message)
+                .setPositiveButton("重试打开", (d,w) -> retryOpen())
+                .setNegativeButton("返回书架", (d,w) -> finish())
+                .setOnCancelListener(d -> finish()).show();
+    }
+    private void retryOpen() {
+        if (destroyed || isFinishing() || opening) return;
+        ++generation; ready=false; stopSearch(); clearSelection();
+        if(sync!=null){sync.close();sync=null;}
+        temporary=false; selectedSearchHit=null; searchHits.clear();
+        returnToReading.setVisibility(View.GONE); textNotice.setVisibility(View.GONE);
+        position=formal; sourceHash=null;
+        pdfView.release();
+        if(epubView!=null){content.removeView(epubView);epubView.release();epubView=null;}
+        PdfDocument previousPdf=pdf; EpubDocument previousEpub=epub; pdf=null; epub=null;
+        worker.execute(() -> {
+            close(previousPdf);
+            if(previousEpub!=null)try{previousEpub.close();}catch(Exception ignored){}
+        });
+        // A new attempt never retains a password or bypasses source-hash validation.
+        if("epub".equals(book.format))openEpub();else openPdf(null,false);
+    }
     private void password(boolean wrong) {
         EditText input = new EditText(this); input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setSaveEnabled(false); input.setHint("打开密码");
@@ -225,12 +271,13 @@ public final class DocumentReaderActivity extends Activity {
     private void navigate(DocumentLocator target, boolean user) { navigate(target, user, null, success -> { }); }
     private void navigate(DocumentLocator target, boolean user, Long preservedTime, NavigationResult completion) {
         if (!ready || !valid(target)) { if (ready) error("位置无法应用，已保留原阅读位置", false); completion.completed(false); return; }
+        if (opening && user) { completion.completed(false); return; }
         if (user && !temporary && sync != null && !sync.canRead()) { completion.completed(false); return; }
         int request = ++generation;
         if(epub!=null){ReadingPreferences p=new ReadingPreferences(database);epubSelection="";copy.setVisibility(View.GONE);cancel.setVisibility(View.GONE);
             epubView.show(target,dark,p.readingFontSize(),1+p.readingLineSpacingRatio(),p.readingFontFamily(),success->{
                 if(destroyed||request!=generation||(!resumed&&(user||preservedTime!=null))){completion.completed(false);return;}
-                if(!success){error("正文定位映射失败，已有位置保留",false);completion.completed(false);return;}
+                if(!success){if(opening)openFailure("正文定位映射失败，已有位置保留。");else error("正文定位映射失败，已有位置保留",false);completion.completed(false);return;}
                 position=target;if(temporary&&selectedSearchHit!=null&&target.equals(selectedSearchHit.locator))epubView.highlight(selectedSearchHit.start,selectedSearchHit.end-selectedSearchHit.start);if((preservedTime!=null||(user&&!temporary))&&!commit(target,preservedTime)){completion.completed(false);return;}updateStatus();completion.completed(true);
             });return;
         }
@@ -247,7 +294,11 @@ public final class DocumentReaderActivity extends Activity {
                     if ((preservedTime != null || (user && !temporary)) && !commit(target, preservedTime)) { completion.completed(false); return; }
                     updateStatus(); completion.completed(true);
                 });
-            } catch (Exception e) { main.post(() -> { if (!destroyed && request == generation) { error(e.getMessage()!=null&&e.getMessage().contains("JPEG2000/JBIG2")?"此页包含暂不支持的 JPEG2000/JBIG2 图片编码，已有进度保留":"页面读取失败，已有进度保留", false); completion.completed(false); } }); }
+            } catch (Exception e) { main.post(() -> { if (!destroyed && request == generation) {
+                String message=e.getMessage()!=null&&e.getMessage().contains("JPEG2000/JBIG2")?"此页包含暂不支持的 JPEG2000/JBIG2 图片编码，已有进度保留":"页面读取失败，已有进度保留";
+                if(opening)openFailure(message);else error(message,false);
+                completion.completed(false);
+            } }); }
         });
     }
     private void step(int delta) {
@@ -255,7 +306,7 @@ public final class DocumentReaderActivity extends Activity {
         if (ready && !pdfView.hasSelection()) navigate(DocumentLocator.pdf(Math.max(0, Math.min(pdf.pageCount - 1, position.page + delta)), pdf.pageCount, 0), true);
     }
     private void jump() {
-        if (!ready) return;
+        if (!ready || opening) return;
         if(epub!=null){String[] labels=new String[epub.chapters.size()];for(int i=0;i<labels.length;i++)labels[i]="第 "+(i+1)+" 章";new AlertDialog.Builder(this).setTitle("前往章节").setItems(labels,(d,w)->navigate(epub.locator(w,0),true)).show();return;}
         EditText input = new EditText(this); input.setInputType(InputType.TYPE_CLASS_NUMBER); input.setHint("1–" + pdf.pageCount);
         AlertDialog d = new AlertDialog.Builder(this).setTitle("前往页码").setView(input).setPositiveButton("前往", null).setNegativeButton("取消", null).create();
@@ -266,7 +317,7 @@ public final class DocumentReaderActivity extends Activity {
         } catch (Exception e) { input.setError("请输入有效页码"); } })); d.show();
     }
     private void showBookmarks() {
-        if (!ready) return;
+        if (!ready || opening) return;
         LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("本地书签").setView(list).setNegativeButton("关闭", null).create();
         list.addView(button("添加当前位置", () -> { boolean added = database.addDocumentBookmark(book.id, position); dialog.dismiss(); error(added ? "已添加书签" : "当前位置已有书签", false); }));
@@ -286,9 +337,18 @@ public final class DocumentReaderActivity extends Activity {
         return new DocumentSearch.Source() {
             PdfDocument.Text last; int lastPage = -1;
             public int units() { return pdf.pageCount; }
-            public String text(int unit) throws Exception { last = pdf.text(unit); lastPage = unit; return last.value; }
+            public String text(int unit) throws Exception {
+                return text(unit, () -> false);
+            }
+            public String text(int unit, DocumentSearch.Cancellation cancelled) throws Exception {
+                if(lastPage==unit&&last!=null)return last.value;
+                last=null;lastPage=unit;return pdf.searchText(unit,cancelled);
+            }
             public DocumentLocator locator(int unit, int offset) throws Exception {
-                if (lastPage != unit) text(unit);
+                return locator(unit, offset, () -> false);
+            }
+            public DocumentLocator locator(int unit, int offset, DocumentSearch.Cancellation cancelled) throws Exception {
+                if(lastPage!=unit||last==null){last=pdf.text(unit,cancelled);lastPage=unit;}
                 float height = pdfHeight(unit);
                 double y = offset < last.boxes.size() ? Math.max(0, Math.min(1, last.boxes.get(offset).top / height)) : 0;
                 return DocumentLocator.pdf(unit, pdf.pageCount, y);
@@ -297,22 +357,47 @@ public final class DocumentReaderActivity extends Activity {
     }
     private float pdfHeight(int unit) { return pdf.pageHeight(unit); }
     private void showSearch() {
-        if (!ready) return;
+        if (!ready || opening || searching) return;
         if(temporary&&search!=null){showSearchResults();return;}
         if (pdf!=null && !pdf.mayExtract) { error("此文档禁止提取文本，无法搜索或复制", false); return; }
-        EditText input = new EditText(this); input.setHint("2–32 个字符");
-        new AlertDialog.Builder(this).setTitle("搜索文档").setView(input).setPositiveButton("搜索", (d, w) -> {
-            try { if(search!=null)search.cancel(); search = new DocumentSearch(input.getText().toString(), epub==null?position.page:position.spineIndex, epub==null?pdfView.firstTextOffset(position.y):position.textOffset); searchHits.clear(); loadSearch(); }
-            catch (IllegalArgumentException e) { error(e.getMessage(), false); }
-        }).setNegativeButton("取消", null).show();
+        EditText input = new EditText(this); input.setHint("2–32 个字符");input.setText(lastSearchQuery);
+        android.widget.CheckBox fromBeginning=new android.widget.CheckBox(this);fromBeginning.setText("从书首搜索");
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.addView(input);form.addView(fromBeginning);
+        new AlertDialog.Builder(this).setTitle("搜索文档").setView(form).setPositiveButton("搜索", (d, w) ->
+                beginSearch(input.getText().toString(),fromBeginning.isChecked())).setNegativeButton("取消", null).show();
+    }
+    private void beginSearch(String query,boolean fromBeginning) {
+        stopSearch();lastSearchQuery=query;
+        try {
+            search=new DocumentSearch(query,fromBeginning?0:epub==null?position.page:position.spineIndex,
+                    fromBeginning?0:epub==null?pdfView.firstTextOffset(position.y):position.textOffset);
+            activeSearchSource=searchSource();
+            searchHits.clear();loadSearch();
+        } catch(IllegalArgumentException failure) {error(failure.getMessage(),false);}
+    }
+    private void dismissSearchDialog() {
+        if(searchDialog!=null){AlertDialog dialog=searchDialog;searchDialog=null;dialog.dismiss();}
+    }
+    private void stopSearch() {
+        if(search!=null)search.cancel();search=null;activeSearchSource=null;searching=false;
+        dismissSearchDialog();if(position!=null)updateStatus();
     }
     private void loadSearch() {
+        if(search==null||searching)return;
         status.setText("正在搜索…"); DocumentSearch requested = search;
+        DocumentSearch.Source source=activeSearchSource;
+        searching=true;dismissSearchDialog();
+        searchDialog=new AlertDialog.Builder(this).setTitle("正在搜索文档…")
+                .setMessage("可停止搜索并继续阅读，阅读进度不会改变。")
+                .setNegativeButton("停止搜索",(d,w)->stopSearch()).setOnCancelListener(d->stopSearch()).show();
         worker.execute(() -> {
             try {
-                List<DocumentSearch.Hit> batch = requested.next(searchSource());
-                main.post(() -> { if (destroyed || requested != search) return; searchHits.addAll(batch); showSearchResults(); });
-            } catch (Exception e) { main.post(() -> { if (!destroyed) error("搜索失败，请重试", false); }); }
+                List<DocumentSearch.Hit> batch = requested.next(source);
+                main.post(() -> { if (destroyed || !resumed || requested != search) return;
+                    searching=false;dismissSearchDialog();updateStatus();searchHits.addAll(batch);showSearchResults(); });
+            } catch (Exception e) { main.post(() -> { if (!destroyed && resumed && requested==search) {
+                stopSearch();error("搜索失败，请重试", false);
+            } }); }
         });
     }
     private void showSearchResults() {
@@ -323,7 +408,7 @@ public final class DocumentReaderActivity extends Activity {
                 .setNegativeButton("关闭", null);
         if (search.needsWrap) builder.setPositiveButton("从开头继续", (d, w) -> { search.wrap(); loadSearch(); });
         else if (!search.complete) builder.setPositiveButton("继续加载", (d, w) -> loadSearch());
-        builder.show();
+        searchDialog=builder.show();
     }
     private void showSync() {
         if (sync == null) { error("打开文档并完成解锁后可同步", false); return; }
@@ -343,8 +428,24 @@ public final class DocumentReaderActivity extends Activity {
         if (temporary) { temporary = false; if (sync != null) sync.temporary(false); returnToReading.setVisibility(View.GONE); navigate(formal, false); return; }
         super.onBackPressed();
     }
-    @Override protected void onResume() { super.onResume(); resumed = true; if (sync != null) sync.resume(); }
-    @Override protected void onPause() { resumed = false; if (sync != null) sync.pause(); if(remoteDialog!=null){remoteDialog.dismiss();remoteDialog=null;} super.onPause(); }
+    @Override protected void onResume() {
+        super.onResume();resumed=true;
+        if(pdfView!=null)pdfView.crop(PdfCropSettings.current());
+        if(database!=null&&new ReadingPreferences(database).readingKeepScreenOn())getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(sync!=null)sync.resume();
+    }
+    @Override protected void onPause() {
+        resumed=false;stopSearch();clearSelection();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(sync!=null)sync.pause();if(remoteDialog!=null){remoteDialog.dismiss();remoteDialog=null;}super.onPause();
+    }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (!destroyed && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            PdfDocument session=pdf;
+            if(session!=null)worker.execute(session::clearSearchCache);
+        }
+    }
     @Override protected void onDestroy() {
         destroyed = true; generation++; if(search!=null)search.cancel(); main.removeCallbacksAndMessages(null);
         if (sync != null) sync.close(); if (pdfView != null) pdfView.release(); if(epubView!=null)epubView.release();

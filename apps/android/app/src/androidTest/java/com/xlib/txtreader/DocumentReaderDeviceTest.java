@@ -162,6 +162,73 @@ public class DocumentReaderDeviceTest {
         click("复制");AtomicReference<String> clip=new AtomicReference<>();instrument.runOnMainSync(()->clip.set(((ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip().getItemAt(0).getText().toString()));
         assertEquals(selected,clip.get());assertEquals(0,database.loadBooks().get(0).updatedAt);assertEquals(0,database.loadBooks().get(0).locator.page);
     }
+    @Test public void epubThemeAndKeepAwakePersistWithoutChangingReadingProgress()throws Exception{
+        ReadingPreferences preferences=new ReadingPreferences(database);preferences.setReadingKeepScreenOn(true);
+        Book b=save(epub(),"epub");launch(b);waitFor(()->field(activity,"sync")!=null);
+        int flag=android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        instrument.runOnMainSync(()->assertNotEquals(0,activity.getWindow().getAttributes().flags&flag));
+        click("排版");click("深色正文");
+        waitFor(()->preferences.appTheme()==ReaderSettingsOptions.THEME_DARK);
+        // Real WebView computed style confirms the persisted theme was applied to content.
+        waitFor(()->{try{return "\"rgb(23, 32, 27)\"".equals(js("getComputedStyle(document.documentElement).backgroundColor"));}catch(Exception failure){throw new AssertionError(failure);}});
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
+        java.util.concurrent.ExecutorService previous=(java.util.concurrent.ExecutorService)field(activity,"worker");
+        instrument.runOnMainSync(()->activity.finish());assertTrue(previous.awaitTermination(10,TimeUnit.SECONDS));
+        launch(database.loadBooks().get(0));waitFor(()->field(activity,"sync")!=null);
+        assertTrue((boolean)field(activity,"dark"));
+        assertEquals("\"rgb(23, 32, 27)\"",js("getComputedStyle(document.documentElement).backgroundColor"));
+        instrument.runOnMainSync(()->assertNotEquals(0,activity.getWindow().getAttributes().flags&flag));
+        assertEquals(0,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void pdfSearchCanStopAndRestartFromBookBeginningWithoutMovingFormalPosition()throws Exception{
+        Book b=save(pdf(false),"pdf");launch(b);waitFor(()->field(activity,"sync")!=null);
+        click("下一页");waitFor(()->database.loadBooks().get(0).locator.page==1);
+        long readAt=database.loadBooks().get(0).updatedAt;
+        java.util.concurrent.ExecutorService worker=(java.util.concurrent.ExecutorService)field(activity,"worker");
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        assertTrue(entered.await(5,TimeUnit.SECONDS));
+        try{
+            click("搜索");input("Hello");click("从书首搜索");click("搜索");
+            click("停止搜索");waitFor(()->field(activity,"search")==null);
+        }finally{release.countDown();}
+        worker.submit(()->{}).get(10,TimeUnit.SECONDS);
+        click("搜索");input("Hello");click("从书首搜索");click("搜索");
+        waitFor(()->!(boolean)field(activity,"searching"));
+        List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
+        assertEquals(3,hits.size());assertEquals(0,hits.get(0).locator.page);
+        assertTrue(((DocumentSearch)field(activity,"search")).complete);
+        click("关闭");assertEquals(1,database.loadBooks().get(0).locator.page);assertEquals(readAt,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void damagedPdfAndEpubRetryInPlaceAndRestorePositionTimeAndBookmarks()throws Exception{
+        for(String format:new String[]{"pdf","epub"}) {
+            Book b=save("pdf".equals(format)?pdf(false):epub(),format);
+            launch(b);waitFor(()->field(activity,"sync")!=null);
+            click("pdf".equals(format)?"下一页":"下一章");
+            waitFor(()->database.loadBooks().get(0).updatedAt>0);
+            Book saved=database.loadBooks().get(0);
+            assertTrue(database.addDocumentBookmark(b.id,saved.locator));
+            java.util.concurrent.ExecutorService previous=(java.util.concurrent.ExecutorService)field(activity,"worker");
+            instrument.runOnMainSync(()->activity.finish());assertTrue(previous.awaitTermination(10,TimeUnit.SECONDS));
+            File file=new File(b.path);
+            byte[] original=java.nio.file.Files.readAllBytes(file.toPath());
+            java.nio.file.Files.write(file.toPath(),"interrupted source".getBytes(StandardCharsets.UTF_8));
+            launch(saved);click("重试打开");
+            waitFor(()->!(boolean)field(activity,"opening"));
+            assertFalse((boolean)field(activity,"ready"));assertNull(field(activity,"sync"));
+            assertFalse(activity.isFinishing());
+            assertEquals(saved.locator,database.loadBooks().get(0).locator);
+            assertEquals(saved.updatedAt,database.loadBooks().get(0).updatedAt);
+            java.nio.file.Files.write(file.toPath(),original);
+            click("重试打开");waitFor(()->field(activity,"sync")!=null);
+            assertEquals(saved.locator,field(activity,"position"));
+            assertEquals(saved.updatedAt,database.loadBooks().get(0).updatedAt);
+            assertEquals(1,database.documentBookmarks(b.id).size());
+            previous=(java.util.concurrent.ExecutorService)field(activity,"worker");
+            instrument.runOnMainSync(()->activity.finish());assertTrue(previous.awaitTermination(10,TimeUnit.SECONDS));activity=null;
+            database.deleteBook(saved);
+        }
+    }
     private void sendPointer(long down,int action,float x,float y){MotionEvent event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);instrument.sendPointerSync(event);event.recycle();}
     @Test public void pdfPasswordRetryNavigationAndReopenKeepOnlyOriginalFile()throws Exception{
         Book b=save(pdf(),"pdf");launch(b);waitFor(()->!(boolean)field(activity,"ready"));

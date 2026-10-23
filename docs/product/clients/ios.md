@@ -2,7 +2,7 @@
 
 ## Role
 
-已有 Swift 原生 TXT 阅读客户端，自行定义界面和平台集成，不继承 Android 布局与交互。
+已有 Swift 原生 TXT/PDF/EPUB 阅读客户端，自行定义界面和平台集成，不继承 Android 布局与交互。
 
 ## Implemented Capabilities
 
@@ -29,9 +29,13 @@ CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTIT
 
 书签重复错误传递至页面；导航中断加载后返回可恢复加载，离开阅读停止自动翻页。任务取消、凭据串行写入、隔离 UI 测试入口属于 F. Implementation Detail。既有自动化结果及真实服务验收边界见 [CURRENT](../../CURRENT.md)，不以隔离服务测试代替真实云端验收。
 
+## 搜索边界补齐
+
+CAP-SEARCH：2026-10-23 按既有规则补齐 I01/I02。PDF 将原始页内视觉位置映射为文本起点，支持旋转、裁边与缩放；查询开始后固定起点，预览不改变回绕边界。仅原起点非书首、后半段已搜完且未回绕时提供回绕；书首起搜完成直接显示结束，200 条仍是批大小而非上限。实现与验证见 [搜索补齐记录](../plans/0.13.0-ios-search-completion.md)。TXT 搜索器未修改。
+
 ## 多格式实现与验证
 
-PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。2026-10-22 补齐打开失败重试、后台/快速导航隔离、搜索取消、EPUB 字体与宽度重排恢复、两章缓存，以及书签错误不关闭面板。真实界面覆盖密码重试/取消/重开、搜索预览返回、书签判重/删除及双格式长按拖动。见 [iOS 完成记录](../plans/0.13.0-ios-validation.md) 与 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟大文档已有测量，代表性真机性能和版本验收待完成，开发版本保持 0.12.0。
+PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。2026-10-22 补齐打开失败重试、后台/快速导航隔离、搜索取消、EPUB 字体与宽度重排恢复、两章缓存，以及书签错误不关闭面板。真实界面覆盖密码重试/取消/重开、搜索预览返回、书签判重/删除及双格式长按拖动。见 [iOS 完成记录](../plans/0.13.0-ios-validation.md) 与 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟及大文档真机测量已有证据，复杂真实文件、低端设备、完整内存/性能预算和最终版本验收仍有边界，开发版本保持 0.12.0。
 
 ## 阅读时间与数据兼容
 
@@ -41,7 +45,7 @@ TXT 历史时间保持原样；对早期版本产生的错误时间不做推测�
 
 ## 交付状态与剩余验收
 
-CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，支持子集内的功能开发、模拟器界面及跨端定位测试已完成；代表性真机、长期内存和最终版本验收仍待完成，见 [iOS 完成记录](../plans/0.13.0-ios-validation.md)。不改变 TXT 的平台交互。
+CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，支持子集内的功能开发、模拟器界面及跨端定位测试已完成。2026-10-23 在 iPhone 15 Pro Max/iOS 26.5.2 完成 102 项普通单元、22 项不同 UI 用例分批回归、六类大文档三轮 Release 测量及 30 次连续切书，修复真机动态框架加载路径；本次失败/复核记录、内存口径与最终验收边界见 [真机验证记录](../plans/0.13.0-ios-device-validation.md)。既有模拟器证据见 [iOS 完成记录](../plans/0.13.0-ios-validation.md)。不改变 TXT 的平台交互。
 
 既有交互需求归入 [0.13.0 计划 R013-06](../plans/0.13.0.md)，已执行本版本模拟器回归。详细范围与验收条件见 [iOS 阅读交互需求](ios-interaction-requirements.md)：
 
@@ -63,7 +67,7 @@ CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序�
 
 P4 将阅读同步会话、身份配置、串行副作用与正式进度时间规则提取为独立内部组件，属于 F. Implementation Detail。沿用同一能力及 API，不新增平台 Feature。临时页面离开只暂停，返回同一阅读会话仍保留云端删除后的上传暂停；旧页面回调不能修改同书的新会话。书籍边界裁剪后没有实际位移时不生成时间。旧服务器凭据清理与新登录保存按顺序执行。验证与未验收边界见 CURRENT。
 
-P6 将书库、进度、书签、目录、非敏感设置与同步状态迁入 `xlib.db`；`LibraryStore`、`SettingsStore`、`SyncStateStore` 和 `SyncConfigurationSession` 通过 `LocalDatabase` 访问。TXT 仍在 Application Support，Credential 仍保留原 Keychain service/account。迁移失败回退 legacy，成功后不双写；legacy 清理由 P7 独立执行。这是 Implementation Detail，不改变 Capability 或同步契约。
+P6 将书库、进度、书签、目录、非敏感设置与同步状态迁入 `xlib.db`；`LibraryStore`、`SettingsStore`、`SyncStateStore` 和 `SyncConfigurationSession` 通过 `LocalDatabase` 访问。原文档仍在 Application Support，Credential 仍保留原 Keychain service/account。P7 已删除 legacy 回退，数据库或迁移失败保留数据并显示不可用状态；当前使用 SQLite v3，保留 TXT 数据并增加类型化文档位置。这是 Implementation Detail，不改变 Capability 或同步契约。
 
 P7.1–P7.3 已在 0.11.0 draft 完成：业务 Store 只访问 SQLite；Schema v2 只在检测到 0.10.0 migration ledger 且校验通过后清理 allowlist；旧 Codable/JSON/UserDefaults parser 已删除。Keychain、TXT 和 SQLite 保留。用户明确 iOS 不影响本阶段继续；Simulator、构建和单元测试结果不等同真机分发证据。当前升级与清理边界见 [Legacy Persistence Cleanup](../../architecture/legacy-persistence-cleanup.md)。
 

@@ -5,6 +5,7 @@ import Observation
 @Observable
 final class SettingsStore {
     private(set) var settings: ReaderSettings
+    let pdfCropState = PDFCropState()
     private let database: LocalDatabase
 
     init(database: LocalDatabase) {

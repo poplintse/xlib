@@ -22,7 +22,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## API / Contract
 
-本地阅读不需要 HTTP。当前 CAP-PROGRESS-SYNC v1 仅承接 TXT 位置意义，新格式位置不能直接装入 offset。PDF/EPUB 进度同步已确认纳入 0.13.0，定位协议与版本、旧 TXT 兼容仍需在实施前定义，见 CAP-PROGRESS-SYNC。
+本地阅读不需要 HTTP。CAP-PROGRESS-SYNC v1 仅承接 TXT 位置意义，新格式位置不能直接装入 offset。PDF/EPUB 已使用独立 v2 类型化进度协议，定位版本、有效性校验及旧 TXT 隔离已由双端与 Backend 实现，见 CAP-PROGRESS-SYNC 和 [开发验证记录](../plans/0.13.0-validation.md)。
 
 HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述不复制 Schema。
 

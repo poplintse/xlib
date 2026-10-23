@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-当前实现覆盖 TXT；0.13.0 随 PDF/EPUB 同步补齐新格式单书删除入口及会话行为。文件身份不变，复用单书删除语义，不增加书库或全身份删除。
+当前实现覆盖 TXT 与支持子集内的 PDF/EPUB，均有单书删除入口及会话暂停行为。文件身份不变，复用单书删除语义，不增加书库或全身份删除。
 
 删除以当前认证身份和 bookHash + fileSize 限定范围，不影响其他书籍云端进度、身份、设备、本地书籍、书签或阅读位置与时间。缺少书籍标识不得退化为全量删除。用户入口需明确选中书籍及云端删除范围。见 [Decision 0010](../decisions/0010-delete-cloud-progress-per-book.md)。
 
@@ -26,7 +26,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## API / Contract
 
-`DELETE /v1/progress/{bookHash}/{fileSize}` 已在后端与 OpenAPI 实现，删除范围为认证身份与指定文件。记录不存在也返回 204；无效书籍身份不执行删除。详细参数和兼容性见 [API](../../API.md)。
+TXT 使用 `DELETE /v1/progress/{bookHash}/{fileSize}`，PDF/EPUB 使用 `DELETE /v2/progress/{bookHash}/{fileSize}`，均已在后端与 OpenAPI 实现，删除范围为认证身份与指定文件。记录不存在也返回 204；无效书籍身份不执行删除。详细参数和兼容性见 [API](../../API.md)。
 
 全量进度清空与身份删除路由已从当前源码和契约移除；不能用其他接口模拟全量删除。
 
@@ -42,7 +42,7 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 |---|---|---|
 | Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
 | iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
-| Backend | implemented | 按文件身份单书限定和幂等 204 已实现；无需格式渲染；新协议并发/兼容回归为待验证交付依赖，运行验收见 CURRENT |
+| Backend | implemented | v1/v2 按文件身份单书限定和幂等 204 已实现；无需格式渲染；真实隔离 PostgreSQL 并发及兼容证据见开发验证记录，未部署 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
 

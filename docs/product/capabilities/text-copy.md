@@ -14,7 +14,7 @@ Introduced From: Android 正文复制及双端页内拖动实现；用户明确�
 
 ## Rules
 
-当前实现为 TXT；0.13.0 已明确交付 PDF/EPUB 正文选取复制。普通文本 PDF 及支持的 EPUB 提供可用复制；无文本层、权限禁止或不可提取内容明确提示，不自动 OCR、复制图片或绕过保护，见 [多格式阅读需求](../multi-format-reading.md)。
+当前实现覆盖 TXT 与支持子集内的 PDF/EPUB 正文选取复制。普通文本 PDF 及支持的 EPUB 提供可用复制；无文本层、权限禁止或不可提取内容明确提示，不自动 OCR、复制图片或绕过保护，见 [多格式阅读需求](../multi-format-reading.md)。
 
 复制范围保留选中文本及换行，不附加书名、页码或位置信息，不向 XLib 后端上传正文。跨页选取和其他导出形式未纳入范围。
 
@@ -42,7 +42,7 @@ Introduced From: Android 正文复制及双端页内拖动实现；用户明确�
 | iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
 | Backend | unsupported | 本地文本操作，不承担正文复制职责 |
 
-其他客户端尚未评估，见矩阵。iOS 后续核验清单见 [交互需求](../clients/ios-interaction-requirements.md)。
+其他客户端尚未评估，见矩阵。iOS 核验清单见 [交互需求](../clients/ios-interaction-requirements.md)，本次真机证据见 [真机验证](../plans/0.13.0-ios-device-validation.md)。
 
 ## Source
 

@@ -135,9 +135,18 @@ public class DocumentPerformanceTest {
                 if(!name.equals("pdf-images")&&!name.equals("epub-small"))assertEquals(200,result.getInt("first_hits"));
                 DocumentSearch miss=new DocumentSearch("ABSENTPERFTOKEN",0,0);
                 started=now();assertTrue(worker.submit(()->miss.next(provider)).get(120,TimeUnit.SECONDS).isEmpty());result.put("miss_ms",now()-started);assertTrue(miss.complete);
+                DocumentSearch changedQuery=new DocumentSearch("ANOTHERABSENTTOKEN",0,0);
+                started=now();assertTrue(worker.submit(()->changedQuery.next(provider)).get(120,TimeUnit.SECONDS).isEmpty());
+                result.put("changed_query_ms",now()-started);assertTrue(changedQuery.complete);
+                // A fully cached scan can finish before cancellation is requested.
+                // Clear only the session text cache so PDF cancellation measures active parsing.
+                PdfDocument pdf=(PdfDocument)field(activity,"pdf");
+                if(pdf!=null)worker.submit(pdf::clearSearchCache).get(10,TimeUnit.SECONDS);
                 DocumentSearch cancelled=new DocumentSearch("ABSENTPERFTOKEN",0,0);
                 Future<?> task=worker.submit(()->{try{cancelled.next(provider);}catch(InterruptedException expected){}catch(Exception e){throw new RuntimeException(e);}});
-                Thread.sleep(20);started=now();cancelled.cancel();task.get(120,TimeUnit.SECONDS);result.put("cancel_ms",now()-started);
+                Thread.sleep(20);boolean running=!task.isDone();
+                if(name.equals("pdf-large"))assertTrue("Cancellation must interrupt an active full-book scan",running);
+                started=now();cancelled.cancel();task.get(120,TimeUnit.SECONDS);result.put("cancel_ms",now()-started).put("cancel_was_running",running);
                 assertEquals(readAt,(long)field(activity,"readAt"));assertEquals(formal,field(activity,"formal"));
                 started=now();closeReader();open(db.loadBooks().get(0));result.put("reopen_ms",now()-started);
                 assertEquals(formal,field(activity,"formal"));assertEquals(readAt,(long)field(activity,"readAt"));

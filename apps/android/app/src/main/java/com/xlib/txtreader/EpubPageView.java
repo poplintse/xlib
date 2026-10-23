@@ -110,8 +110,11 @@ final class EpubPageView extends WebView {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN){moving=false;userScrolling=false;}
         else if(event.getActionMasked()==MotionEvent.ACTION_MOVE){moving=true;userScrolling=true;}
-        else if(event.getActionMasked()==MotionEvent.ACTION_UP&&moving){removeCallbacks(recordScroll);postDelayed(recordScroll,300);}
-        return super.onTouchEvent(event);
+        boolean handled=super.onTouchEvent(event);
+        if(event.getActionMasked()==MotionEvent.ACTION_UP&&moving){
+            removeCallbacks(recordScroll);recordCurrentScroll();postDelayed(recordScroll,300);
+        }else if(event.getActionMasked()==MotionEvent.ACTION_CANCEL){moving=false;userScrolling=false;removeCallbacks(recordScroll);}
+        return handled;
     }
     void release() { generation++;completion=null;removeCallbacks(recordScroll);stopLoading();removeJavascriptInterface("XLibDocument");destroy(); }
 }

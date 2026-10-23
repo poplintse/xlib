@@ -6,7 +6,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Purpose
 
-在拥有同一源文档的设备间继续阅读，仅交换进度；当前实现 TXT，0.13.0 扩展 PDF/EPUB。
+在拥有同一源文档的设备间继续阅读，仅交换进度；当前实现覆盖 TXT 与支持子集内的 PDF/EPUB。
 
 ## Business Behavior
 
@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-当前 v1 定位契约与实现为 TXT；用户已确认 PDF/EPUB 进度同步纳入 0.13.0，双端和 Backend 待实施。页面/内容位置不可伪装成 byte offset，必须先明确类型化定位协议、版本、进度展示及旧客户端隔离策略，见 [多格式阅读需求](../multi-format-reading.md)。密码文档各端分别解锁，可定位后才开始阅读前比较；密码不参与同步。
+v1 定位契约与实现为 TXT；PDF/EPUB 使用双端与 Backend 已实现的独立 v2 类型化定位协议，包含格式、定位版本及进度展示语义，并与旧客户端隔离，见 [多格式阅读需求](../multi-format-reading.md)。页面/内容位置不可伪装成 byte offset。密码文档各端分别解锁，可定位后才开始阅读前比较；密码不参与同步。
 
 文件身份为完整文件 SHA-256 + fileSize。按用户确认的 [Decision 0002](../decisions/0002-latest-reading-time-wins.md)，readAtMs 更新的状态优先，即使阅读位置更靠前；TXT offset、PDF 页面/页内锚点、EPUB 正文资源/内容锚点分别是位置真值，不以百分比比较新旧。时间相同沿用现有确定性裁决。
 
@@ -34,9 +34,9 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 **当前已实现的 TXT v1**：GET /v1/progress 为 pull-only；POST /v1/progress/sync 为 1–100 条且 bookKey 不重复。0 <= offset <= fileSize，fileSize > 0；结果返回 accepted/server_kept/unchanged 和最终状态。
 
-**0.13.0 待实施扩展**：支持格式、定位版本及可跨客户端解释的位置，明确百分比派生语义；保留 TXT v1 读写兼容和身份隔离，旧客户端不能接收不可解释的新格式定位。未知版本、格式不匹配、越界或无法应用的位置保留本地状态并明确失败，不能回落为 0% 或 TXT offset。单书云端删除继续按同一源文件身份隔离，暂停/重开规则不变。
+**已实现的文档 v2**：支持格式、定位版本及可跨客户端解释的位置，明确百分比派生语义；保留 TXT v1 读写兼容和身份隔离，旧客户端不能接收不可解释的新格式定位。未知版本、格式不匹配、越界或无法应用的位置保留本地状态并明确失败，不能回落为 0% 或 TXT offset。单书云端删除继续按同一源文件身份隔离，暂停/重开规则不变。
 
-该扩展须协同更新 OpenAPI、API 文档、Backend PostgreSQL Schema/校验/裁决、双端缓存/实现及兼容测试；本轮只定需求，未创建新接口或修改现有 wire。HTTP 当前字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准。
+该扩展已协同更新 OpenAPI、API 文档、Backend PostgreSQL Schema/校验/裁决、双端缓存/实现及兼容测试，证据见 [开发验证记录](../plans/0.13.0-validation.md)。后续修改仍须保持契约一致；HTTP 当前字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准。实现与隔离服务测试不代表生产部署。
 
 ## Edge Cases
 

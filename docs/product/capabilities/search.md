@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-当前实现为 TXT；0.13.0 已确认扩展到 PDF/EPUB。下述共同搜索规则继续适用，命中使用格式原生定位：TXT 为原文字节位置、PDF 为页面及文本位置、EPUB 为正文资源及内容锚点。按正文阅读顺序检索，不以渲染屏幕页号排序；跨格式提取/断行到原文定位映射须通过样本验证。无文本层或文本提取受限时明确说明，不自动执行 OCR 或绕过保护。
+当前实现覆盖 TXT 与支持子集内的 PDF/EPUB。下述共同搜索规则继续适用，命中使用格式原生定位：TXT 为原文字节位置、PDF 为页面及文本位置、EPUB 为正文资源及内容锚点。按正文阅读顺序检索，不以渲染屏幕页号排序；跨格式提取/断行到原文定位映射须通过样本验证。无文本层或文本提取受限时明确说明，不自动执行 OCR 或绕过保护。
 
 临时阅读不覆盖正式进度、不作为正式进度上传。
 
@@ -47,7 +47,7 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 | Client | Status | Notes |
 |---|---|---|
 | Android | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
-| iOS | implemented | TXT 与受支持 PDF/EPUB 已实现；模拟器、会话和跨端验证见开发记录 |
+| iOS | implemented | 已补齐 PDF 页内起点、固定原起点和书首起搜不回绕；旋转/裁边/缩放及 200 条续查边界见 [搜索补齐记录](../plans/0.13.0-ios-search-completion.md)；TXT 搜索器未修改 |
 | Backend | unsupported | 服务端职责，不是阅读客户端 |
 
 未评估端见 [矩阵](../matrix/capability-matrix.md)；partial 表示存在范围缺口或未决业务差异，不等于整个功能不可用。
@@ -58,6 +58,9 @@ HTTP 字段以 [OpenAPI](../../../contracts/openapi.yaml) 为准；能力描述�
 
 - [apps/ios/XLibReader/Search/SearchService.swift](../../../apps/ios/XLibReader/Search/SearchService.swift)
 - [apps/ios/XLibReader/Search/SearchView.swift](../../../apps/ios/XLibReader/Search/SearchView.swift)
+- [apps/ios/XLibReader/Documents/DocumentReaderModel.swift](../../../apps/ios/XLibReader/Documents/DocumentReaderModel.swift)
+- [apps/ios/XLibReader/Documents/DocumentReaderView.swift](../../../apps/ios/XLibReader/Documents/DocumentReaderView.swift)
+- [apps/ios/XLibReaderTests/DocumentReaderTests.swift](../../../apps/ios/XLibReaderTests/DocumentReaderTests.swift)
 - [apps/android/app/src/main/java/com/xlib/txtreader/ReaderTextSearch.java](../../../apps/android/app/src/main/java/com/xlib/txtreader/ReaderTextSearch.java)
 
 ## Related Capabilities

@@ -8,9 +8,11 @@
 
 CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTITY 的 TXT 基线已实现；CAP-SEARCH、CAP-BOOKMARK、CAP-TEXT-COPY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL 的 TXT 基线有实现，新格式扩展已实现并完成模拟器与隔离服务验证。candidate CAP-AUTO-PAGING 有实现但无正式跨端交付承诺。见 [矩阵](../matrix/capability-matrix.md)。done 表示代码及自动化覆盖，不等于真机或发布验收通过。
 
+本轮已完成、待优化、待验收及尚未承诺范围集中见 [Android / iOS 功能补齐清单](../plans/0.13.0-client-completion-review.md)，其中 Android 为 A01–A04；iOS 裁边不自动作为 Android 的必修需求。
+
 ## 多格式实现与验证
 
-PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。支持范围与设备测试见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。大文档与代表性真机性能验收待完成，开发版本保持 0.12.0。
+PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。支持范围与设备测试见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟大文档已有测量；2026-10-23 补齐新格式搜索停止/后台取消/书首范围、常亮设置和 EPUB 主题持久化，并优化 PDF 全书扫描重复遍历页树，见 [Android 后续完成记录](../plans/0.13.0-android-followup.md)。代表性真机性能与最终验收待完成，开发版本保持 0.12.0。
 
 ## 能力实现与验证范围
 

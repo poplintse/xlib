@@ -93,4 +93,73 @@ public class PdfDocumentTest {
             }
         }
     }
+    @Test public void extractingIndividualPagesNeverIncludesAnotherPageOrChangesThePageTree() throws Exception {
+        File file=fixture(context,"single-page-extraction.pdf",null,true,true);
+        try(PdfDocument pdf=new PdfDocument(context,file,null)) {
+            for(int page:new int[]{2,0,1,2}) {
+                PdfDocument.Text text=pdf.text(page);
+                assertEquals(text.value,pdf.searchText(page));
+                assertTrue(text.value.contains("Hello page "+(page+1)));
+                for(int other=0;other<3;other++)if(other!=page)assertFalse(text.value.contains("Hello page "+(other+1)));
+                assertEquals(text.value.length(),text.boxes.size());
+                assertTrue(text.boxes.stream().anyMatch(box->box.width()>0));
+            }
+            PdfDocument.Page rendered=pdf.render(2,600);
+            assertTrue(rendered.text.contains("Hello page 3"));rendered.bitmap.recycle();
+        }
+        try(PDDocument original=PDDocument.load(file)){assertEquals(3,original.getNumberOfPages());}
+    }
+
+    @Test public void cancelledPageExtractionCannotCachePartialTextAndTheNextQueryStillWorks() throws Exception {
+        File file=fixture(context,"cancel-extraction.pdf",null,true,true);
+        try(PdfDocument pdf=new PdfDocument(context,file,null)) {
+            java.util.concurrent.atomic.AtomicInteger checkpoints=new java.util.concurrent.atomic.AtomicInteger();
+            assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> pdf.searchText(0, () -> checkpoints.incrementAndGet() > 3));
+            assertTrue(checkpoints.get() > 3);
+            String complete=pdf.searchText(0);
+            assertTrue(complete.contains("Hello page 1"));
+            assertEquals(pdf.text(0).value,complete);
+            // Even a cache hit must honor a newer cancellation request.
+            assertThrows(java.util.concurrent.CancellationException.class, () -> pdf.searchText(0, () -> true));
+            assertEquals(complete,pdf.searchText(0));
+        }
+    }
+    @Test public void repeatedQueriesReuseSessionTextAndMemoryReclamationPreservesSearchAndGeometry() throws Exception {
+        File file=fixture(context,"cached-search.pdf","reader-test-only",true,true);
+        try(PdfDocument pdf=new PdfDocument(context,file,"reader-test-only")) {
+            String first=pdf.searchText(1);
+            assertSame(first,pdf.searchText(1));
+            pdf.clearSearchCache();
+            String afterPressure=pdf.searchText(1);
+            assertNotSame(first,afterPressure);assertEquals(first,afterPressure);
+            PdfDocument.Text text=pdf.text(1);
+            assertEquals(afterPressure,text.value);assertEquals(text.value.length(),text.boxes.size());
+            assertSame(text.value,pdf.searchText(1));
+        }
+        // Closing the cached session still leaves only the password-protected source.
+        assertThrows(InvalidPasswordException.class,() -> new PdfDocument(context,file,null));
+    }
+    @Test public void cachedSearchRespectsPasswordAndExtractionPermissionsForRc4AndAes() throws Exception {
+        File source=fixture(context,"encryption-base.pdf",null,true,true);
+        for(int[] algorithm:new int[][]{{40,0},{128,0},{128,1},{256,1}})for(boolean extract:new boolean[]{true,false}) {
+            File protectedFile=new File(context.getCacheDir(),"encryption-"+algorithm[0]+"-"+algorithm[1]+"-"+extract+".pdf");
+            try(PDDocument document=PDDocument.load(source)) {
+                AccessPermission permission=new AccessPermission();permission.setCanExtractContent(extract);
+                StandardProtectionPolicy policy=new StandardProtectionPolicy("owner-test-only","reader-test-only",permission);
+                policy.setEncryptionKeyLength(algorithm[0]);policy.setPreferAES(algorithm[1]==1);
+                document.protect(policy);document.save(protectedFile);
+            }
+            PdfDocument.validate(context,protectedFile);
+            assertThrows(InvalidPasswordException.class,() -> new PdfDocument(context,protectedFile,"wrong"));
+            try(PdfDocument pdf=new PdfDocument(context,protectedFile,"reader-test-only")) {
+                assertEquals(extract,pdf.mayExtract);
+                String text=pdf.searchText(0);
+                if(extract)assertTrue(text.contains("Hello page 1"));else assertEquals("",text);
+                assertEquals(text,pdf.searchText(0));
+                pdf.clearSearchCache();assertEquals(text,pdf.searchText(0));
+            }
+            assertThrows(InvalidPasswordException.class,() -> new PdfDocument(context,protectedFile,null));
+        }
+    }
 }

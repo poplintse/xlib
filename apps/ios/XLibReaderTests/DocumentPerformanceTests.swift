@@ -65,13 +65,26 @@ private final class DocumentMemorySample: @unchecked Sendable {
     }
     private func measureDocument(_ name: String) async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let folder = env["XLIB_DOCUMENT_PERF_FIXTURES"] else { throw XCTSkip("Opt-in document simulator performance test") }
-#if !targetEnvironment(simulator)
-        throw XCTSkip("This harness records simulator measurements only")
+        guard let folder = env["XLIB_DOCUMENT_PERF_FIXTURES"] else { throw XCTSkip("Opt-in document performance test") }
+#if targetEnvironment(simulator)
+        let platform = "ios\(UIDevice.current.systemVersion)-simulator"
+#else
+        guard env["XLIB_DOCUMENT_PERF_DEVICE"] == "1" else { throw XCTSkip("Physical-device measurements require explicit opt-in") }
+        let platform = "ios\(UIDevice.current.systemVersion)-physical"
+#endif
+#if DEBUG
+        let configuration = "debug"
+#else
+        let configuration = "release"
 #endif
         let runs = Int(env["XLIB_DOCUMENT_PERF_RUNS"] ?? "3") ?? 3
         guard (1...10).contains(runs) else { throw DocumentError.unsupported("Performance runs must be in 1...10") }
-        let source = URL(fileURLWithPath: folder).appending(path:name + (name.hasPrefix("epub") ? ".epub" : ".pdf"))
+        // A Mac absolute path cannot be used in the phone's sandbox. The device
+        // runner transfers only generated samples to this dedicated cache folder.
+        let fixtures = folder == "device-cache"
+            ? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "XLibDocumentPerformance")
+            : URL(fileURLWithPath: folder)
+        let source = fixtures.appending(path:name + (name.hasPrefix("epub") ? ".epub" : ".pdf"))
         XCTAssertTrue(FileManager.default.fileExists(atPath:source.path),"Generate fixtures before running this opt-in test")
         for run in 1...runs {
             let root = FileManager.default.temporaryDirectory.appending(path:"DocumentPerformance-" + UUID().uuidString)
@@ -90,7 +103,7 @@ private final class DocumentMemorySample: @unchecked Sendable {
                 }
             }
             defer { timer.cancel();pulse.cancel();database.closeForTesting();try? FileManager.default.removeItem(at:root) }
-            var result: [String:Any] = ["platform":"ios26.5-simulator-debug","sample":name,"run":run,"source_bytes":try source.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0]
+            var result: [String:Any] = ["platform":"\(platform)-\(configuration)","sample":name,"run":run,"source_bytes":try source.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0]
             var start = now()
             let book = try await store.importBook(from:source)
             result["import_ms"] = now()-start
@@ -162,4 +175,54 @@ private final class DocumentMemorySample: @unchecked Sendable {
     func testEPUBSmall() async throws { try await measureDocument("epub-small") }
     func testEPUBLarge() async throws { try await measureDocument("epub-large") }
     func testEPUBLongChapter() async throws { try await measureDocument("epub-long-chapter") }
+
+    func testRepeatedMixedDocumentSessions() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["XLIB_DOCUMENT_PERF_DEVICE"] == "1", env["XLIB_DOCUMENT_PERF_FIXTURES"] == "device-cache" else {
+            throw XCTSkip("Opt-in physical-device mixed-session stress test")
+        }
+        let fixtures = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "XLibDocumentPerformance")
+        let root = FileManager.default.temporaryDirectory.appending(path: "DocumentChurn-" + UUID().uuidString)
+        let database = testDatabase(root: root)
+        let store = LibraryStore(root: root, database: database)
+        let sync = ProgressSyncCoordinator(api: .unconfigured, vault: .init(load: {nil}, save: {_ in}, clear: {}), stateStore: SyncStateStore(database: database), connectivity: SyncConnectivityMonitor(started: false), database: database)
+        defer { database.closeForTesting(); try? FileManager.default.removeItem(at: root) }
+        let books = try await [store.importBook(from: fixtures.appending(path: "pdf-large.pdf")), store.importBook(from: fixtures.appending(path: "epub-long-chapter.epub"))]
+        let started = now()
+        var observations: [[String: Any]] = []
+        for cycle in 0..<30 {
+            let book = books[cycle % books.count]
+            var model: DocumentReaderModel? = DocumentReaderModel(book: book, store: store, sync: sync)
+            await model!.open()
+            XCTAssertNil(model!.error)
+            var window: UIWindow? = try host(model!)
+            try await waitUntil { model!.ready }
+            let unit = cycle.isMultiple(of: 4) ? model!.count - 1 : 0
+            let offset = model!.epub.map { $0.chapters[unit].text.utf16.count / 2 } ?? 0
+            let target: DocumentLocator = model!.epub?.locator(chapter: unit, offset: offset) ?? .pdf(page: unit, pageCount: model!.count, y: 0)
+            model!.navigate(target)
+            try await waitUntil { model!.formal == target }
+            try await assertVisible(model!, window!)
+            let saved = try await store.load()
+            XCTAssertEqual(saved.first(where: { $0.id == book.id })?.documentLocator, target)
+            weak var releasedWeb = webView(window!)
+            weak var releasedPDF = model!.pdf
+            model!.close()
+            window!.isHidden = true
+            window!.rootViewController = nil
+            window = nil
+            model = nil
+            // Give asynchronous WebKit/PDFKit teardown a bounded settling period.
+            let closed = now()
+            repeat { try await Task.sleep(for: .milliseconds(100)) }
+            while (releasedWeb != nil || releasedPDF != nil) && now() - closed < 5000
+            XCTAssertNil(releasedWeb, "The app must release the chapter WebView when leaving the reader")
+            observations.append(["cycle": cycle + 1, "format": book.format, "closed_app_mib": DocumentMemorySample.footprint(), "pdf_released": releasedPDF == nil, "web_released": releasedWeb == nil])
+        }
+        let result: [String: Any] = ["cycles": observations, "elapsed_ms": now() - started]
+        let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+        print("XLIB_DOC_CHURN " + String(decoding: data, as: UTF8.self))
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        attachment.name = "mixed-document-sessions"; attachment.lifetime = .keepAlways; add(attachment)
+    }
 }

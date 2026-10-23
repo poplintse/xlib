@@ -4,7 +4,7 @@
 
 用户已确认 **Android 先行、先做 PDF，再做 EPUB；Android 验证后实施 iOS**。PDF 密码输入，以及 PDF/EPUB 的搜索、用户书签、正文复制和阅读进度同步均纳入 [0.13.0](plans/0.13.0.md)。开发期间客户端保持 0.12.0，完成对应客户端全部需求并验收后才升级。本文件是需求，不是已实现或已发布的证明；当前实现与测试证据见 [开发验证记录](plans/0.13.0-validation.md)。
 
-[CAP-PDF-READING](capabilities/pdf-reading.md)、[CAP-EPUB-READING](capabilities/epub-reading.md) 为 active；双端已实现当前支持子集，大文档和真机性能验收待完成，能力状态为 partial。搜索、书签和同步扩展已有能力；[CAP-TEXT-COPY](capabilities/text-copy.md) 根据用户明确交付承诺提升为 active Shared Optional Capability，见 [Decision 0017](decisions/0017-multi-format-release-scope.md)。密码输入属于 PDF 阅读流程，不另建 Capability 或平台 Feature。
+[CAP-PDF-READING](capabilities/pdf-reading.md)、[CAP-EPUB-READING](capabilities/epub-reading.md) 为 active；双端已实现当前支持子集。iOS 大文档真机测量与连续切书已有[实际证据](plans/0.13.0-ios-device-validation.md)，复杂真实文件、低端设备与完整性能预算验收仍未完成，能力状态保留 partial。搜索、书签和同步扩展已有能力；[CAP-TEXT-COPY](capabilities/text-copy.md) 根据用户明确交付承诺提升为 active Shared Optional Capability，见 [Decision 0017](decisions/0017-multi-format-release-scope.md)。密码输入属于 PDF 阅读流程，不另建 Capability 或平台 Feature。
 
 ## 已确认交付范围
 
@@ -63,7 +63,7 @@
 | CAP-LIBRARY / CAP-READING | TXT 基线已实现 | 两项格式阅读的导入、混合书架、离线、恢复与正式阅读依赖 |
 | CAP-TOC | TXT 自动识别生成目录 | EPUB 有效内置目录必需；PDF 大纲另行评估，不套 TXT 识别器 |
 | CAP-READING-PREFERENCES | TXT 偏好已实现 | EPUB 可重排偏好；PDF 不强加字号/行距控件 |
-| CAP-SEARCH / CAP-BOOKMARK | TXT 已实现 | PDF/EPUB 均纳入，能力总体 partial；复用既有规则和格式定位 |
+| CAP-SEARCH / CAP-BOOKMARK | TXT/PDF/EPUB 已实现 | PDF/EPUB 均纳入；复用既有规则和格式定位，验证范围见各端记录 |
 | CAP-TEXT-COPY | TXT 双端已有实现 | 正式可选能力，PDF/EPUB 均纳入；不要求复制平台选文 UI |
 | CAP-PROGRESS-SYNC | TXT v1 与类型化 v2 已实现，Android 长设备名兼容已修正 | PDF/EPUB 均纳入，双端与 Backend 扩展类型化定位契约 |
 | CAP-CLOUD-DATA-CONTROL | 按原文件身份单书删除已实现 | 复用单书删除契约，补齐新格式入口与暂停/重开回归，不增加整身份删除 |
@@ -76,8 +76,8 @@
 - SQLite 保持结构化业务与非敏感设置的单一持久化源；Book 增加格式语义，Progress/Bookmark 支持类型化定位和版本。业务通过 Repository/LocalDatabase 访问，不增加 JSON、Preferences 或 UserDefaults 业务存储。
 - 原始文档留在文件系统；非敏感的解包、渲染、缩略图和搜索索引为可重建缓存，不成为正式位置的第二数据源；密码 PDF 另遵守上文敏感缓存边界。Token/Secret 保持平台安全存储。
 - Schema 迁移保留所有 TXT 书籍、字节位置、时间、书签、目录、设置与同步状态；旧记录明确映射为 TXT，可重复、原子失败，不清空数据库重建。
-- 在实现多格式同步前，同时更新 [Local Storage Contract](../architecture/local-storage-contract.md)、[OpenAPI](../../contracts/openapi.yaml)、[API 文档](../API.md)、Backend PostgreSQL 迁移/校验/裁决、双端实现和兼容性测试。Backend 保持 PostgreSQL。
-- 现行 v1 无格式和定位版本，不能把 PDF 页号或 EPUB 锚点伪装成 offset，不能以文件大小乘百分比伪造定位，不能混入现有 TXT 远端缓存。新协议必须表达格式、定位版本、可互操作的位置和用于提示的进度语义；具体路由和字段由契约评审确定。
+- 多格式同步已同步更新 [Local Storage Contract](../architecture/local-storage-contract.md)、[OpenAPI](../../contracts/openapi.yaml)、[API 文档](../API.md)、Backend PostgreSQL 迁移/校验/裁决、双端实现和兼容性测试。后续修改仍需保持这些契约一致；Backend 保持 PostgreSQL。
+- TXT v1 无格式和定位版本，不能把 PDF 页号或 EPUB 锚点伪装成 offset，不能以文件大小乘百分比伪造定位，不能混入现有 TXT 远端缓存。已实现的 v2 协议表达格式、定位版本、可互操作的位置和用于提示的进度语义；路由和字段以 OpenAPI 为准。
 - 保留旧 TXT v1 的行为与可读写兼容性。未知格式、未知定位版本、无效/越界锚点应明确拒绝或标示不可应用，客户端保留本地状态，不静默按 0% 或其他格式定位。旧客户端不得读到无法解释的新格式状态；能力协商/协议隔离方案必须先明确。
 - 仍按真实阅读时间优先、阅读前比较并由用户确认、仅活动书籍上传、离线结束不补传、单书云端删除后暂停本次会话。失败继续可用的本地阅读，不跳页、不刷新时间。
 - 文档不自动执行脚本、附件或获取远端资源；外部链接由用户主动操作。包路径、解包限额、取消和资源隔离在工程方案落实。

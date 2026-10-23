@@ -137,11 +137,11 @@ final class XLibReaderUITests: XCTestCase {
         let canvas = app.staticTexts["reader.textCanvas"]
         let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.08))
         let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.14))
-        let clipboardChanges = UIPasteboard.general.changeCount
+        let clipboardChanges = clipboardGeneration(app)
         start.press(forDuration: 0.8, thenDragTo: end)
         XCTAssertTrue(app.buttons["reader.copySelection"].waitForExistence(timeout: 5))
         app.buttons["reader.cancelSelection"].tap()
-        XCTAssertEqual(UIPasteboard.general.changeCount, clipboardChanges)
+        XCTAssertEqual(clipboardGeneration(app), clipboardChanges)
         showReaderMenu(app)
         XCTAssertEqual(app.buttons["自动翻页"].value as? String, "关闭")
         XCTAssertEqual(app.buttons["reader.progressButton"].value as? String, original)
@@ -153,7 +153,7 @@ final class XLibReaderUITests: XCTestCase {
         XCTAssertTrue(expected?.contains("\n") == true)
         copy.tap()
         XCTAssertFalse(copy.exists)
-        XCTAssertGreaterThan(UIPasteboard.general.changeCount, clipboardChanges)
+        assertClipboardChanged(app, after: clipboardChanges)
         showReaderMenu(app)
         XCTAssertEqual(app.buttons["reader.progressButton"].value as? String, original)
         app.buttons["回到书架"].tap()
@@ -183,7 +183,7 @@ final class XLibReaderUITests: XCTestCase {
     }
 
     @MainActor
-    func testLongPressDragCopySelectionAndCancel() {
+    func testLongPressDragCopySelectionAndCancel() throws {
         let app = launchApp(scenario: "reading")
         openFixtureReader(app)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
@@ -196,13 +196,13 @@ final class XLibReaderUITests: XCTestCase {
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         XCTAssertGreaterThan((copy.value as? String)?.count ?? 0, 2)
         let beforeAdjustment = copy.value as? String
-        let endHandle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.147))
+        let endHandle = try selectionHandle("end", in: canvas)
         let adjustedEnd = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.19))
         endHandle.press(forDuration: 0.05, thenDragTo: adjustedEnd)
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         XCTAssertNotEqual(copy.value as? String, beforeAdjustment)
         let beforeStartAdjustment = copy.value as? String
-        let startHandle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: 0.105))
+        let startHandle = try selectionHandle("start", in: canvas)
         let adjustedStart = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.065))
         startHandle.press(forDuration: 0.05, thenDragTo: adjustedStart)
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
@@ -232,6 +232,30 @@ final class XLibReaderUITests: XCTestCase {
         }
         app.launch()
         return app
+    }
+
+    @MainActor
+    private func clipboardGeneration(_ app: XCUIApplication) -> Int {
+        let probe = app.staticTexts["testing.clipboardGeneration"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 5))
+        let generation = Int(probe.label)
+        XCTAssertNotNil(generation)
+        return generation ?? -1
+    }
+
+    @MainActor
+    private func selectionHandle(_ name: String, in canvas: XCUIElement) throws -> XCUICoordinate {
+        let raw = try XCTUnwrap(canvas.value as? String)
+        let points = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Double])
+        return canvas.coordinate(withNormalizedOffset: CGVector(dx: try XCTUnwrap(points[name + "X"]), dy: try XCTUnwrap(points[name + "Y"])))
+    }
+
+    @MainActor
+    private func assertClipboardChanged(_ app: XCUIApplication, after generation: Int) {
+        let probe = app.staticTexts["testing.clipboardGeneration"]
+        expectation(for: NSPredicate(format: "label != %@", String(generation)), evaluatedWith: probe)
+        waitForExpectations(timeout: 5)
+        XCTAssertGreaterThan(clipboardGeneration(app), generation)
     }
 
     @MainActor
@@ -336,20 +360,20 @@ final class XLibReaderUITests: XCTestCase {
         XCTAssertTrue(web.waitForExistence(timeout:10))
         let position = app.staticTexts["document.position"]
         let original = position.label
-        let before = UIPasteboard.general.changeCount
+        let before = clipboardGeneration(app)
         let start = web.coordinate(withNormalizedOffset:CGVector(dx:0.23,dy:0.14))
         let end = web.coordinate(withNormalizedOffset:CGVector(dx:0.75,dy:0.23))
         start.press(forDuration:0.8,thenDragTo:end)
         let copy = app.buttons["document.copySelection"]
         XCTAssertTrue(copy.waitForExistence(timeout:5))
         XCTAssertGreaterThan((copy.value as? String)?.count ?? 0,2)
-        XCTAssertEqual(UIPasteboard.general.changeCount,before)
+        XCTAssertEqual(clipboardGeneration(app),before)
         app.buttons["document.cancelSelection"].tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout:5))
         XCTAssertEqual(position.label,original)
         start.press(forDuration:0.8,thenDragTo:end)
         XCTAssertTrue(copy.waitForExistence(timeout:5));copy.tap()
-        XCTAssertGreaterThan(UIPasteboard.general.changeCount,before)
+        assertClipboardChanged(app, after: before)
         XCTAssertEqual(position.label,original)
         app.buttons["返回书架"].tap()
         let book = app.buttons.containing(NSPredicate(format:"label CONTAINS %@","EPUB验收")).firstMatch
@@ -364,13 +388,13 @@ final class XLibReaderUITests: XCTestCase {
         XCTAssertTrue(pdf.waitForExistence(timeout:10))
         let position = app.staticTexts["document.position"]
         let original = position.label
-        let before = UIPasteboard.general.changeCount
+        let before = clipboardGeneration(app)
         attachScreenshot(app,name:"PDF 选文前布局")
         pdf.coordinate(withNormalizedOffset:CGVector(dx:0.20,dy:0.135)).press(forDuration:0.8,thenDragTo:pdf.coordinate(withNormalizedOffset:CGVector(dx:0.60,dy:0.20)))
         let copy = app.buttons["document.copySelection"]
         XCTAssertTrue(copy.waitForExistence(timeout:5))
         XCTAssertGreaterThan((copy.value as? String)?.count ?? 0,2)
-        XCTAssertEqual(UIPasteboard.general.changeCount,before)
+        XCTAssertEqual(clipboardGeneration(app),before)
         app.buttons["document.cancelSelection"].tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout:5));XCTAssertEqual(position.label,original)
         app.buttons["返回书架"].tap()
@@ -402,6 +426,81 @@ final class XLibReaderUITests: XCTestCase {
             expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:menu)
             waitForExpectations(timeout:10)
             XCTAssertEqual(position.label,saved)
+            app.buttons["返回书架"].tap()
+        }
+    }
+
+    @MainActor
+    func testPDFCropMenuIsGlobalAndResetKeepsProgress() {
+        let app = launchApp(scenario: "documents")
+        openDocument("PDF验收", in: app)
+        let position = app.staticTexts["document.position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 10))
+        let original = position.label
+        documentMenu("PDF 裁边", in: app)
+        let enabled = app.switches["pdfCrop.enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let left = app.sliders["pdfCrop.left"]
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: left)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(left.isEnabled)
+        left.adjust(toNormalizedSliderPosition: 0.5)
+        let value = left.value as? String
+        XCTAssertNotEqual(value, "10%")
+        attachScreenshot(app, name: "PDF 裁边配置面板")
+        app.buttons["完成"].tap()
+        XCTAssertEqual(position.label, original)
+        attachScreenshot(app, name: "PDF 左右裁边后")
+        app.buttons["返回书架"].tap()
+        openDocument("密码验收", in: app)
+        // Another PDF in the same application run shares the crop controls.
+        let password = app.secureTextFields.firstMatch
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        password.tap(); password.typeText("test-password"); app.alerts.buttons["打开"].tap()
+        documentMenu("PDF 裁边", in: app)
+        XCTAssertEqual(app.switches["pdfCrop.enabled"].value as? String, "1")
+        XCTAssertEqual(app.sliders["pdfCrop.left"].value as? String, value)
+        app.buttons["pdfCrop.reset"].tap()
+        XCTAssertEqual(app.switches["pdfCrop.enabled"].value as? String, "0")
+        app.buttons["完成"].tap()
+        app.buttons["返回书架"].tap()
+        openDocument("PDF验收", in: app)
+        XCTAssertEqual(position.label, original)
+        app.buttons["返回书架"].tap()
+        openDocument("EPUB验收", in: app)
+        let menu = app.buttons["文档菜单"]
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: menu)
+        waitForExpectations(timeout: 10); menu.tap()
+        XCTAssertFalse(app.buttons["PDF 裁边"].exists)
+    }
+
+    @MainActor
+    func testDocumentSearchWrapOnlyWhenOriginalStartHasUnsearchedPrefix() {
+        let app = launchApp(scenario:"documents")
+        for (title,next,unit) in [("PDF验收","下一页","第 2 页"),("EPUB验收","下一章","第 2 章")] {
+            openDocument(title,in:app)
+            let position = app.staticTexts["document.position"]
+            XCTAssertTrue(position.waitForExistence(timeout:10))
+            let nextButton = app.buttons[next]
+            expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:nextButton)
+            waitForExpectations(timeout:10);nextButton.tap()
+            expectation(for:NSPredicate(format:"label CONTAINS %@",unit),evaluatedWith:position)
+            waitForExpectations(timeout:10)
+            let original = position.label
+            documentMenu("搜索",in:app)
+            let query = app.textFields["document.searchQuery"]
+            query.tap();query.typeText("absent-token")
+            app.buttons["document.searchStart"].tap()
+            let wrap = app.buttons["document.searchWrap"]
+            XCTAssertTrue(wrap.waitForExistence(timeout:10));wrap.tap()
+            let completed = app.staticTexts["document.searchComplete"]
+            XCTAssertTrue(completed.waitForExistence(timeout:10));XCTAssertFalse(wrap.exists)
+            app.buttons["document.searchFromBeginning"].tap()
+            XCTAssertTrue(completed.waitForExistence(timeout:10));XCTAssertFalse(wrap.exists)
+            let proof = XCTAttachment(screenshot:app.screenshot());proof.lifetime = .keepAlways;add(proof)
+            app.buttons["完成"].tap()
+            XCTAssertEqual(position.label,original)
             app.buttons["返回书架"].tap()
         }
     }

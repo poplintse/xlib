@@ -17,7 +17,7 @@ struct DocumentReaderView: View {
     @State private var confirmCloudDelete = false
     @State private var externalLink: URL?
     @State private var deletedBookmark: DocumentBookmark?
-    private enum ReaderSheet: String, Identifiable { case search, bookmarks, contents, preferences; var id:String { rawValue } }
+    private enum ReaderSheet: String, Identifiable { case search, bookmarks, contents, preferences, pdfCrop; var id:String { rawValue } }
     var body: some View {
         Group {
             if let model { reader(model) }
@@ -26,7 +26,7 @@ struct DocumentReaderView: View {
         .task {
             UIApplication.shared.isIdleTimerDisabled = settings.settings.keepScreenAwake
             guard model == nil else { return }
-            let reader = DocumentReaderModel(book:book,store:store,sync:sync); model = reader
+            let reader = DocumentReaderModel(book:book,store:store,sync:sync,cropState:settings.pdfCropState); model = reader
             await reader.open()
         }
         .onDisappear { password = ""; model?.close(); UIApplication.shared.isIdleTimerDisabled = false }
@@ -52,6 +52,10 @@ struct DocumentReaderView: View {
                     Button("搜索") { sheet = .search }
                     Button("书签") { sheet = .bookmarks }
                     Button("添加书签") { Task { await model.addBookmark() } }
+                    if model.pdf != nil {
+                        Button("PDF 裁边", systemImage: "crop") { sheet = .pdfCrop }
+                            .accessibilityIdentifier("document.pdfCrop")
+                    }
                     if model.epub != nil {
                         Button("目录") { sheet = .contents }
                         Button("排版") { sheet = .preferences }
@@ -115,9 +119,11 @@ struct DocumentReaderView: View {
                             Button(entry.title) { if let epub = model.epub { model.navigate(epub.locator(chapter:entry.chapter,offset:entry.offset)); sheet = nil } }
                         }.overlay { if model.epub?.toc.isEmpty == true { ContentUnavailableView("此书没有有效内置目录",systemImage:"list.bullet") } }.navigationTitle("目录")
                     case .preferences: preferences
+                    case .pdfCrop: PDFCropControls(model: model)
                     }
                 }.toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { model.cancelSearch(); sheet = nil } } }
             }
+            .presentationDetents(selected == .pdfCrop ? [.height(360), .large] : [.large])
             .alert("操作未完成",isPresented:Binding(get:{model.error != nil && sheet != nil},set:{if !$0 {model.error = nil}})) {
                 Button("好") {model.error = nil}
             } message: {Text(model.error ?? "")}
@@ -149,7 +155,7 @@ struct DocumentReaderView: View {
         @Bindable var reader = model
         return VStack {
             HStack { TextField("2–32 个字素簇",text:$reader.query).accessibilityIdentifier("document.searchQuery").textFieldStyle(.roundedBorder).onSubmit { model.search(reset:true) }; Button("搜索") {model.search(reset:true)}.accessibilityIdentifier("document.searchStart") }.padding()
-            Button("从书首搜索") { model.search(reset:true,fromBeginning:true) }
+            Button("从书首搜索") { model.search(reset:true,fromBeginning:true) }.accessibilityIdentifier("document.searchFromBeginning")
             List(Array(model.hits.enumerated()),id:\.offset) { _, hit in
                 Button { model.showHit(hit); sheet = nil } label: { VStack(alignment:.leading) { Text("第 \(hit.unit + 1) \(model.pdf != nil ? "页" : "章")").font(.caption); Text(hit.excerpt).lineLimit(3) } }.accessibilityIdentifier("document.searchHit.\(hit.unit).\(hit.offset)")
             }
@@ -157,8 +163,8 @@ struct DocumentReaderView: View {
             if model.searching { HStack { ProgressView(); Button("停止搜索") { model.cancelSearch() } } }
             else if !model.hits.isEmpty || model.searchExhausted {
                 if !model.searchExhausted { Button("继续加载 200 条") {model.search()} }
-                else if !model.searchWrapped { Button("已到书尾，从书首回绕") {model.search(wrap:true)} }
-                else { Text("已完成一轮搜索").font(.caption) }
+                else if model.searchCanWrap { Button("已到书尾，从书首回绕") {model.search(wrap:true)}.accessibilityIdentifier("document.searchWrap") }
+                else { Text("已完成一轮搜索").font(.caption).accessibilityIdentifier("document.searchComplete") }
             }
         }.navigationTitle("搜索原文")
     }
@@ -202,25 +208,29 @@ struct PDFReadingSurface: UIViewRepresentable {
     let model: DocumentReaderModel
     func makeCoordinator() -> Coordinator { Coordinator(model:model) }
     func makeUIView(context:Context) -> PDFView {
-        let view = PDFView();view.document = document;view.autoScales = true;view.displayMode = .singlePageContinuous;view.displayDirection = .vertical;view.backgroundColor = .secondarySystemBackground
+        let view = PDFCropView();view.document = document;view.autoScales = true;view.displayBox = .cropBox;view.displayMode = .singlePageContinuous;view.displayDirection = .vertical;view.backgroundColor = .secondarySystemBackground
         view.accessibilityLabel = "PDF 正文"
         context.coordinator.view = view
+        view.onWidthChange = { [weak coordinator = context.coordinator] in coordinator?.refitForWidthChange() }
         context.coordinator.observe()
         return view
     }
     func updateUIView(_ view:PDFView,context:Context) {
         let coordinator = context.coordinator
         if model.selection.isEmpty, view.currentSelection != nil, coordinator.selectionWasPresent {view.clearSelection();coordinator.selectionWasPresent = false}
-        guard let command = model.command, coordinator.command != command.id, case .pdf(let p,_,let y) = command.locator, let page = document.page(at:p) else {return}
+        guard let command = model.command, coordinator.command != command.id || coordinator.cropNeedsUpdate, case .pdf(let p,_,let y) = command.locator, let page = document.page(at:p) else {return}
         coordinator.command = command.id; coordinator.restoring = true; coordinator.userMoved = false
+        coordinator.applyCrop(around: page)
         view.go(to:page)
         DispatchQueue.main.async {
             guard coordinator.command == command.id else {return}
             view.layoutIfNeeded()
-            let rect = view.convert(page.bounds(for:.cropBox),from:page)
+            coordinator.fitCropWidth(page)
+            let rect = view.convert(coordinator.originalBounds(page),from:page)
             let point = view.convert(CGPoint(x:rect.midX,y:rect.minY+rect.height*y),to:page)
             view.go(to:PDFDestination(page:page,at:point))
             if let range = command.highlight, document.allowsCopying, let selection = page.selection(for:range) {view.setCurrentSelection(selection,animate:false);view.go(to:selection)}
+            coordinator.centerCroppedPage(page)
             coordinator.restoring = false
             model.rendererCompleted(command.id,success:true)
         }
@@ -235,9 +245,14 @@ struct PDFReadingSurface: UIViewRepresentable {
         var userMoved = false
         weak var observedScroll:UIScrollView?
         var timer:Timer?
+        private var originalBoxes: [Int: CGRect] = [:]
+        private var appliedCrop: PDFCropSettings?
+        var cropNeedsUpdate: Bool { appliedCrop != model.pdfCrop }
+        private var applyingCrop = false
         init(model:DocumentReaderModel) {self.model = model}
         func observe() {
             NotificationCenter.default.addObserver(self,selector:#selector(selectionChanged),name:.PDFViewSelectionChanged,object:view)
+            NotificationCenter.default.addObserver(self,selector:#selector(visiblePagesChanged),name:.PDFViewVisiblePagesChanged,object:view)
             observedScroll = view?.subviews.compactMap({$0 as? UIScrollView}).first
             observedScroll?.panGestureRecognizer.addTarget(self,action:#selector(panned(_:)))
             timer = Timer.scheduledTimer(withTimeInterval:0.3,repeats:true) {[weak self] _ in MainActor.assumeIsolated {self?.capture()}}
@@ -251,12 +266,89 @@ struct PDFReadingSurface: UIViewRepresentable {
             model.selection = view.document?.allowsCopying == true ? view.currentSelection?.string ?? "" : ""
             selectionWasPresent = !model.selection.isEmpty
         }
+        func originalBounds(_ page: PDFPage) -> CGRect {
+            guard let document = view?.document else { return page.bounds(for: .cropBox) }
+            return originalBoxes[document.index(for: page)] ?? model.originalPDFBounds(page)
+        }
+        @discardableResult func applyCrop(around page: PDFPage) -> Bool {
+            guard !applyingCrop, let view, let document = view.document else { return false }
+            applyingCrop = true
+            defer { applyingCrop = false }
+            let crop = model.pdfCrop
+            let changed = appliedCrop != crop
+            var indexes = Set(view.visiblePages.map { document.index(for: $0) })
+            let index = document.index(for: page)
+            for i in max(0, index - 1)...min(document.pageCount - 1, index + 1) { indexes.insert(i) }
+            if changed { indexes.formUnion(originalBoxes.keys) }
+            var layoutChanged = false
+            for i in indexes {
+                guard let candidate = document.page(at: i) else { continue }
+                let original = originalBoxes[i] ?? model.originalPDFBounds(candidate)
+                // Lazy: never materialize every page of a large PDF to crop it.
+                if crop.enabled { originalBoxes[i] = original }
+                let bounds = crop.bounds(original: original, rotation: candidate.rotation)
+                if candidate.bounds(for: .cropBox) != bounds {
+                    candidate.setBounds(bounds, for: .cropBox)
+                    layoutChanged = true
+                }
+            }
+            appliedCrop = crop
+            if layoutChanged { view.layoutDocumentView() }
+            if changed, !crop.enabled, !originalBoxes.isEmpty { view.minScaleFactor = 0.01 }
+            view.autoScales = !crop.enabled
+            if changed, !crop.enabled, !originalBoxes.isEmpty { view.scaleFactor = view.scaleFactorForSizeToFit }
+            return layoutChanged
+        }
+        func fitCropWidth(_ page: PDFPage) {
+            guard model.pdfCrop.enabled, let view, view.bounds.width > 0 else { return }
+            let box = page.bounds(for: .cropBox)
+            let width = page.rotation % 180 == 0 ? box.width : box.height
+            guard width > 0 else { return }
+            let scale = view.bounds.width / width
+            view.minScaleFactor = scale
+            view.maxScaleFactor = max(scale * 4, view.maxScaleFactor)
+            view.scaleFactor = scale
+        }
+        func centerCroppedPage(_ page: PDFPage) {
+            guard model.pdfCrop.enabled, let view, let scroll = observedScroll else { return }
+            let rect = view.convert(page.bounds(for: .cropBox), from: page)
+            // PDFDestination positions its x coordinate at the viewport edge,
+            // not its center. Correct only x; leave the original y anchor intact.
+            let delta = rect.midX - view.bounds.midX
+            let minimum = -scroll.adjustedContentInset.left
+            let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
+            let x = min(maximum, max(minimum, scroll.contentOffset.x + delta))
+            scroll.setContentOffset(CGPoint(x: x, y: scroll.contentOffset.y), animated: false)
+        }
+        func refitForWidthChange() {
+            guard !restoring, model.pdfCrop.enabled, let view,
+                  let page = view.page(for: CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), nearest: true) else { return }
+            let anchor = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), to: page)
+            restoring = true
+            applyCrop(around: page)
+            fitCropWidth(page)
+            view.go(to: PDFDestination(page: page, at: anchor))
+            centerCroppedPage(page)
+            restoring = false
+        }
+        @objc private func visiblePagesChanged() {
+            guard !restoring, !applyingCrop, model.pdfCrop.enabled, let view,
+                  let page = view.page(for: CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), nearest: true) else { return }
+            let anchor = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), to: page)
+            restoring = true
+            if applyCrop(around: page) {
+                fitCropWidth(page)
+                view.go(to: PDFDestination(page: page, at: anchor))
+                centerCroppedPage(page)
+            }
+            restoring = false
+        }
         private func capture() {
             guard userMoved,!restoring,let view,let document = view.document,let scroll = observedScroll,
                   !scroll.isZooming, view.currentSelection == nil else {return}
             let top = CGPoint(x:view.bounds.midX,y:view.bounds.minY+20)
             guard let page = view.page(for:top,nearest:true) else {return}
-            let rect = view.convert(page.bounds(for:.cropBox),from:page)
+            let rect = view.convert(originalBounds(page),from:page)
             let y = min(1,max(0,(top.y-rect.minY)/max(1,rect.height)))
             guard let locator = try? DocumentLocator.pdf(page:document.index(for:page),pageCount:document.pageCount,y:y).validated() else {return}
             model.userScrolled(locator)
@@ -266,6 +358,11 @@ struct PDFReadingSurface: UIViewRepresentable {
             timer?.invalidate();timer = nil
             observedScroll?.panGestureRecognizer.removeTarget(self,action:#selector(panned(_:)))
             observedScroll = nil;NotificationCenter.default.removeObserver(self)
+            // This PDFDocument is session-owned; never write cropped boxes to disk.
+            if let document = view?.document {
+                for (index, box) in originalBoxes { document.page(at: index)?.setBounds(box, for: .cropBox) }
+            }
+            originalBoxes.removeAll()
         }
     }
 }

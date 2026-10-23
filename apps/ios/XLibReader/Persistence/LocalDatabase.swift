@@ -659,7 +659,7 @@ final class LocalDatabase: @unchecked Sendable {
         return result
     }
 
-#if DEBUG
+#if DEBUG || XLIB_DOCUMENT_DEVICE_PERFORMANCE
     /// Constrains this connection to its current database size so tests can exercise SQLITE_FULL.
     func constrainStorageToCurrentPagesForTesting() throws {
         try locked {

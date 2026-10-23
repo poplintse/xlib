@@ -15,11 +15,19 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
 
 /** Worker-owned PDF session. Decrypted content and rendered pages stay in memory. */
 final class PdfDocument implements AutoCloseable {
     static final long MAX_FILE_BYTES = 256L * 1024 * 1024;
+    // UTF-16 content plus an allowance per entry; never a disk text index.
+    static final int SEARCH_CACHE_BYTES = 8 * 1024 * 1024;
+    private final Map<Integer, String> searchCache = new LinkedHashMap<>(16, .75f, true);
+    private int searchCacheBytes;
     private final PDDocument document;
+    private final List<PDPage> pages = new ArrayList<>();
     final int pageCount;
     final boolean mayExtract;
 
@@ -30,6 +38,8 @@ final class PdfDocument implements AutoCloseable {
                 MemoryUsageSetting.setupMainMemoryOnly(96L * 1024 * 1024));
         pageCount = document.getNumberOfPages();
         if (pageCount < 1 || pageCount > 100_000) { document.close(); throw new IOException("PDF 页数无效或超过支持范围"); }
+        // Resolve the page tree once. Repeated indexed access walks flat page trees.
+        for (PDPage page : document.getPages()) pages.add(page);
         mayExtract = document.getCurrentAccessPermission().canExtractContent();
     }
 
@@ -42,7 +52,7 @@ final class PdfDocument implements AutoCloseable {
 
     synchronized Page render(int index, int width) throws IOException {
         if (index < 0 || index >= pageCount) throw new IOException("页码超出文档范围");
-        PDPage page = document.getPage(index);
+        PDPage page = pages.get(index);
         checkImageCodecs(page.getResources(),new java.util.HashSet<>());
         boolean rotated = Math.floorMod(page.getRotation(), 180) != 0;
         float pointsWide = rotated ? page.getCropBox().getHeight() : page.getCropBox().getWidth();
@@ -70,20 +80,66 @@ final class PdfDocument implements AutoCloseable {
     }
 
     synchronized Text text(int index) throws IOException {
+        return text(index, () -> false);
+    }
+
+    synchronized Text text(int index, DocumentSearch.Cancellation cancelled) throws IOException {
+        Text result = extract(index, true, cancelled);
+        cache(index, result.value);
+        return result;
+    }
+
+    synchronized String searchText(int index) throws IOException {
+        return searchText(index, () -> false);
+    }
+
+    synchronized String searchText(int index, DocumentSearch.Cancellation cancelled) throws IOException {
+        checkCancelled(cancelled);
+        String cached = searchCache.get(index);
+        if (cached != null) return cached;
+        String value = extract(index, false, cancelled).value;
+        cache(index, value);
+        return value;
+    }
+
+    private void cache(int index, String value) {
+        if (value.length() > (SEARCH_CACHE_BYTES - 64) / 2) return;
+        int bytes = cacheBytes(value);
+        String previous = searchCache.put(index, value);
+        if (previous != null) searchCacheBytes -= cacheBytes(previous);
+        searchCacheBytes += bytes;
+        java.util.Iterator<String> oldest = searchCache.values().iterator();
+        while (searchCacheBytes > SEARCH_CACHE_BYTES && oldest.hasNext()) {
+            searchCacheBytes -= cacheBytes(oldest.next()); oldest.remove();
+        }
+    }
+
+    private static int cacheBytes(String value) { return value.length() * 2 + 64; }
+    synchronized void clearSearchCache() { searchCache.clear(); searchCacheBytes = 0; }
+    private static void checkCancelled(DocumentSearch.Cancellation cancelled) {
+        if (cancelled.isCancelled() || Thread.currentThread().isInterrupted()) throw new CancellationException();
+    }
+
+    private Text extract(int index, boolean geometry, DocumentSearch.Cancellation cancelled) throws IOException {
+        checkCancelled(cancelled);
         if (!mayExtract) return new Text("", new ArrayList<>());
-        Collector collector = new Collector(document.getPage(index));
+        Collector collector = new Collector(pages.get(index), geometry, cancelled);
         collector.setSortByPosition(true);
-        collector.setStartPage(index + 1); collector.setEndPage(index + 1);
+        // The collector processes one resolved page directly; its local page number is 0.
+        collector.setStartPage(0); collector.setEndPage(0);
         collector.getText(document);
+        checkCancelled(cancelled);
         return new Text(collector.text.toString(), collector.boxes);
     }
 
     synchronized float pageHeight(int index) {
-        PDPage page = document.getPage(index);
+        PDPage page = pages.get(index);
         return Math.floorMod(page.getRotation(), 180) == 0 ? page.getCropBox().getHeight() : page.getCropBox().getWidth();
     }
 
-    @Override public synchronized void close() throws IOException { document.close(); }
+    @Override public synchronized void close() throws IOException {
+        clearSearchCache(); pages.clear(); document.close();
+    }
 
     static final class Text {
         final String value;
@@ -103,7 +159,23 @@ final class PdfDocument implements AutoCloseable {
         final StringBuilder text = new StringBuilder();
         final List<RectF> boxes = new ArrayList<>();
         final PDPage page;
-        Collector(PDPage page) throws IOException { this.page=page; }
+        final boolean captureGeometry;
+        final DocumentSearch.Cancellation cancelled;
+        private int glyphs;
+        Collector(PDPage page, boolean geometry, DocumentSearch.Cancellation cancelled) throws IOException {
+            this.page=page; captureGeometry=geometry; this.cancelled=cancelled;
+        }
+        @Override protected void processTextPosition(TextPosition position) {
+            // Bound cancellation latency within a page without a volatile/callback
+            // read for every glyph in a full-book scan.
+            if ((glyphs++ & 63) == 0) checkCancelled(cancelled);
+            super.processTextPosition(position);
+        }
+        @Override protected void processPages(com.tom_roush.pdfbox.pdmodel.PDPageTree ignored) throws IOException {
+            // PDFTextStripper otherwise walks every page for each one-page extraction,
+            // making a full-book search quadratic in the number of pages.
+            processPage(page);
+        }
         private RectF geometry(TextPosition p) {
             float x=p.getTextMatrix().getTranslateX(), y=p.getTextMatrix().getTranslateY();
             double angle=Math.toRadians(p.getDir());
@@ -123,12 +195,15 @@ final class PdfDocument implements AutoCloseable {
             }
             return result;
         }
-        private void separator(String value) { text.append(value); for (int i = 0; i < value.length(); i++) boxes.add(new RectF()); }
+        private void separator(String value) { text.append(value); if(captureGeometry)for (int i = 0; i < value.length(); i++) boxes.add(new RectF()); }
         @Override protected void writeString(String value, List<TextPosition> positions) {
+            int emitted=0;
             for (TextPosition position : positions) {
+                if ((emitted++ & 63) == 0) checkCancelled(cancelled);
                 String unicode = position.getUnicode();
                 if (unicode == null) continue;
                 text.append(unicode);
+                if(!captureGeometry)continue;
                 RectF box=geometry(position);
                 for (int i = 0; i < unicode.length(); i++) boxes.add(new RectF(box));
             }

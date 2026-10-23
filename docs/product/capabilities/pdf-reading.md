@@ -4,7 +4,7 @@ Status: active
 Type: Product Capability
 Introduced From: 用户提出新增 PDF 文档阅读需求，并确认先 Android、验证后 iOS。
 
-当前双端已有支持子集实现及自动化验证，真机/大文档验收待完成，见 [验证记录](../plans/0.13.0-validation.md)。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
+当前双端已有支持子集实现及自动化验证，见 [验证记录](../plans/0.13.0-validation.md)。iOS 已完成六类大文档真机 Release 测量和连续切书测试，复杂真实文件、低端设备及完整内存/数值预算验收仍未完成，见 [真机记录](../plans/0.13.0-ios-device-validation.md)。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
 
 ## Purpose
 
@@ -32,7 +32,7 @@ Introduced From: 用户提出新增 PDF 文档阅读需求，并确认先 Androi
 
 ## API / Contract
 
-本地阅读与解锁不需要 HTTP。0.13.0 进度同步是已确认交付范围，需先定义并评审跨端页面/页内定位与版本、百分比及兼容契约；当前 v1 未支持，不能上传伪字节 offset。密码和正文不进入进度契约，见 CAP-PROGRESS-SYNC。
+本地阅读与解锁不需要 HTTP。双端与 Backend 已实现 v2 类型化进度协议，使用版本化 PDF 页索引和页内纵向位置，百分比由定位派生；旧 TXT v1 保持隔离，不能上传伪字节 offset。契约见 [OpenAPI](../../../contracts/openapi.yaml)，互操作证据见 [开发验证记录](../plans/0.13.0-validation.md)。密码和正文不进入进度契约，见 CAP-PROGRESS-SYNC。
 
 ## Edge Cases
 
@@ -54,6 +54,8 @@ macOS、Web、Windows 未评估，见 [矩阵](../matrix/capability-matrix.md)�
 - [多格式阅读方案](../multi-format-reading.md)、[Decision 0016](../decisions/0016-multi-format-reading-scope.md)。
 
 ## Related Capabilities
+
+iOS 另有全局生效、不持久化、仅影响显示的手动左右裁边，见 [iOS 裁边交互](../clients/ios-interaction-requirements.md#pdf-阅读显示裁边2026-10-23-新增)。不改原文件或 typed 位置契约，不要求其他客户端采用相同交互。
 
 [CAP-LIBRARY](library.md)、[CAP-READING](reading.md)、[CAP-EPUB-READING](epub-reading.md)、[CAP-PROGRESS-SYNC](progress-sync.md)、[CAP-SEARCH](search.md)、[CAP-BOOKMARK](bookmark.md)、[CAP-TEXT-COPY](text-copy.md)。
 

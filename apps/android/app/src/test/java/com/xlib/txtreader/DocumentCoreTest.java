@@ -52,4 +52,33 @@ public class DocumentCoreTest {
         assertThrows(IllegalArgumentException.class, () -> new DocumentSearch("x".repeat(33), 0, 0));
         new DocumentSearch("👩‍💻你好", 0, 0);
     }
+
+    @Test public void cancellationDuringTextExtractionDoesNotLocateHitsOrFinishTheRange() throws Exception {
+        DocumentSearch search = new DocumentSearch("hello", 0, 0);
+        DocumentSearch.Source source = new DocumentSearch.Source() {
+            public int units() { return 1; }
+            public String text(int unit) { search.cancel(); return "hello hello"; }
+            public DocumentLocator locator(int unit, int offset) { throw new AssertionError("Cancelled extraction must not locate results"); }
+        };
+        assertThrows(InterruptedException.class, () -> search.next(source));
+        assertFalse(search.complete); assertFalse(search.needsWrap);
+        assertEquals(0, search.offset);
+    }
+
+    @Test public void cancellationWithinOneDensePageDoesNotBuildTheRestOfTheBatch() throws Exception {
+        DocumentSearch search = new DocumentSearch("hello", 0, 0);
+        int[] locations = {0};
+        DocumentSearch.Source source = new DocumentSearch.Source() {
+            public int units() { return 1; }
+            public String text(int unit) { return "hello ".repeat(450); }
+            public DocumentLocator locator(int unit, int offset) {
+                locations[0]++;
+                search.cancel();
+                return DocumentLocator.pdf(0, 1, 0);
+            }
+        };
+        assertThrows(InterruptedException.class, () -> search.next(source));
+        assertEquals(1, locations[0]); assertEquals(0, search.offset);
+        assertFalse(search.complete);
+    }
 }

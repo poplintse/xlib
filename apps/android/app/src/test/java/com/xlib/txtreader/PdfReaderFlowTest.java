@@ -74,10 +74,11 @@ public class PdfReaderFlowTest {
         while (!condition.getAsBoolean() && System.nanoTime() < end) { Shadows.shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10); }
         Shadows.shadowOf(Looper.getMainLooper()).idle(); assertTrue("Asynchronous reader operation timed out", condition.getAsBoolean());
     }
-    private static Button button(View root, String text) {
-        if (root instanceof Button && text.contentEquals(((Button) root).getText())) return (Button) root;
+    private static View button(View root, String text) {
+        if (root instanceof Button && text.contentEquals(((Button) root).getText())) return root;
+        if(text.contentEquals(root.getContentDescription()==null?"":root.getContentDescription()))return root;
         if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) {
-            Button b = button(((ViewGroup) root).getChildAt(i), text); if (b != null) return b;
+            View b = button(((ViewGroup) root).getChildAt(i), text); if (b != null) return b;
         }
         return null;
     }
@@ -205,6 +206,28 @@ public class PdfReaderFlowTest {
         if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){View value=findCrop(((ViewGroup)root).getChildAt(i));if(value!=null)return value;}
         return null;
     }
+    @Test public void pdfUsesCurrentReaderChromeAndFloatingMenusDoNotResizeThePage()throws Exception{
+        DocumentReaderActivity activity=launch(book(null));waitFor(()->field(activity,"sync")!=null);
+        assertTrue(field(activity,"readerChrome") instanceof ReaderChrome);
+        PdfPageView view=(PdfPageView)field(activity,"pdfView");View top=(View)field(activity,"readerTopBar"),bottom=(View)field(activity,"readerBottomBar");
+        assertEquals(View.GONE,top.getVisibility());assertEquals(View.GONE,bottom.getVisibility());int width=view.getWidth(),height=view.getHeight();
+        long now=android.os.SystemClock.uptimeMillis();
+        for(int action:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}){android.view.MotionEvent event=android.view.MotionEvent.obtain(now,now+20,action,width*.45f,height*.5f,0);view.onTouchEvent(event);event.recycle();}
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
+        assertEquals(View.VISIBLE,top.getVisibility());assertEquals(View.VISIBLE,bottom.getVisibility());assertEquals(width,view.getWidth());assertEquals(height,view.getHeight());
+        activity.onBackPressed();assertFalse(activity.isFinishing());assertEquals(View.GONE,top.getVisibility());assertEquals(0,database.loadBooks().get(0).updatedAt);
+    }
+    @Test public void returningToCachedPdfPageDoesNotWaitForTheWorkerAndTrimReleasesOnlyOffscreenPages()throws Exception{
+        DocumentReaderActivity activity=launch(book(null));waitFor(()->field(activity,"sync")!=null);
+        PdfPageView view=(PdfPageView)field(activity,"pdfView");Object first=field(view,"page");
+        button(activity.getWindow().getDecorView(),"下一页").performClick();waitFor(()->database.loadBooks().get(0).locator.page==1);
+        assertSame(first,view.cachedPage(0));ExecutorService worker=(ExecutorService)field(activity,"worker");CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});assertTrue(entered.await(5,TimeUnit.SECONDS));
+        try{
+            button(activity.getWindow().getDecorView(),"上一页").performClick();assertEquals(0,database.loadBooks().get(0).locator.page);assertSame(first,field(view,"page"));
+            activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW);assertNull(view.cachedPage(1));assertFalse(((PdfDocument.Page)first).bitmap.isRecycled());
+        }finally{release.countDown();}
+    }
     @Test public void cropControlsShareAcrossBooksAndReopenWithoutChangingFilePositionTimeOrBookmarks()throws Exception{
         Book b=book(null);DocumentLocator saved=DocumentLocator.pdf(1,3,.2);
         String hash=new BookHashCache(database).resolve(b.id,new File(b.path)).bookHash;
@@ -216,7 +239,7 @@ public class PdfReaderFlowTest {
         AlertDialog panel=ShadowAlertDialog.getLatestAlertDialog();PdfCropControls controls=(PdfCropControls)findCrop(panel.getWindow().getDecorView());assertNotNull(controls);
         android.widget.CheckBox enabled=(android.widget.CheckBox)field(controls,"enabled");
         android.widget.SeekBar left=(android.widget.SeekBar)field(controls,"left"),right=(android.widget.SeekBar)field(controls,"right");
-        assertFalse(enabled.isChecked());assertFalse(left.isEnabled());assertEquals(10,left.getProgress());assertEquals(10,right.getProgress());
+        assertFalse(enabled.isChecked());assertTrue(left.isEnabled());assertEquals(10,left.getProgress());assertEquals(10,right.getProgress());
         enabled.setChecked(true);left.setProgress(30);right.setProgress(0);
         assertEquals(new PdfCropSettings(true,30,0),PdfCropSettings.current());assertEquals(PdfCropSettings.current(),field(field(activity,"pdfView"),"crop"));
         assertSame(bitmap,field(field(activity,"pdfView"),"page"));panel.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();

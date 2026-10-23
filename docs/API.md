@@ -1,5 +1,7 @@
 # XLib Sync API
 
+0.14.1 漫画/Kindle 定位为[拟议扩展](architecture/0.14.1-ebook-formats.md)，尚未进入 OpenAPI 或服务实现。下面支持列表仍以现行 TXT/PDF/EPUB 为准，实施时须协同更新契约、Backend PostgreSQL、客户端和测试。
+
 [OpenAPI](../contracts/openapi.yaml) 是当前 HTTP 契约；基础路径 `/v1`。业务定义见 [进度同步](product/capabilities/progress-sync.md)、[同步身份](product/capabilities/sync-identity.md) 和 [单书云端删除](product/capabilities/cloud-data-control.md)。
 
 ## 当前接口

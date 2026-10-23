@@ -35,7 +35,7 @@ CAP-SEARCH：2026-10-23 按既有规则补齐 I01/I02。PDF 将原始页内视�
 
 ## 多格式实现与验证
 
-PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。2026-10-22 补齐打开失败重试、后台/快速导航隔离、搜索取消、EPUB 字体与宽度重排恢复、两章缓存，以及书签错误不关闭面板。真实界面覆盖密码重试/取消/重开、搜索预览返回、书签判重/删除及双格式长按拖动。见 [iOS 完成记录](../plans/0.13.0-ios-validation.md) 与 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟及大文档真机测量已有证据，复杂真实文件、低端设备、完整内存/性能预算和最终版本验收仍有边界，开发版本保持 0.12.0。
+PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。2026-10-22 补齐打开失败重试、后台/快速导航隔离、搜索取消、EPUB 字体与宽度重排恢复、两章缓存，以及书签错误不关闭面板。真实界面覆盖密码重试/取消/重开、搜索预览返回、书签判重/删除及双格式长按拖动。见 [iOS 完成记录](../plans/0.13.0-ios-validation.md) 与 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟及大文档真机测量已有证据，复杂真实文件、低端设备、完整内存/性能预算和最终版本验收仍有边界，当前源码版本与清单状态见 [CURRENT](../../CURRENT.md)，不以改号代替验收。
 
 ## 阅读时间与数据兼容
 
@@ -54,6 +54,10 @@ CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序�
 - CAP-TEXT-COPY（active Shared Optional）：页内持续拖动、主动复制/取消、剪贴板与进度隔离回归通过。
 
 这些沿用已有能力定义，具体字体、尺寸和布局由 iOS 独立实现。
+
+## Planned Capabilities
+
+0.14.1 planned：第一批 CAP-COMIC-READING（CBZ/CBR），第二批 CAP-KINDLE-READING（无 DRM MOBI/AZW/AZW3），同批与 Android 并行，不等待 Android 整批验证。所有新增/修改界面遵循 iOS 当前 TXT 阅读器的布局、操作逻辑、菜单/弹窗、按钮样式和主题，保留双滚轮及“前往”，验收对应 R014-15。iOS agent 同时负责本端及所有公共新增/修改，包括 Backend/API、PostgreSQL 迁移、页序/正文/定位与存储合同、共享依赖/夹具/包、根脚本/CI 和共同文档，尽早向 Android 提供可消费版本。详见 [需求与验收](../plans/0.14.1.md)及 [agent 清单](../plans/0.14.1-agent-handoff.md)。新格式尚未实现，既有 PDF/EPUB 状态不因此重置。
 
 ## Unsupported Capabilities
 

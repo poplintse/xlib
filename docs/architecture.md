@@ -1,5 +1,7 @@
 # XLib 架构
 
+下一版本的待实施设计见 [0.14.1 电子书格式架构](architecture/0.14.1-ebook-formats.md)：CBZ/CBR 页面管线与无 DRM Kindle 正文管线，配合版本化定位、无损 SQLite 迁移及拟议 v2 扩展。它是设计，下面现有架构和现行 API 不据此视为已经支持新格式。
+
 系统重构提案见 [重构计划](refactoring-plan.md)；P0–P6.4 已完成代码实现与本地自动化验证，P6 的历史输入见 [移动端本地存储审计](architecture/local-storage-audit.md)，当前约束见 [Local Storage Contract](architecture/local-storage-contract.md)。验证边界见 CURRENT，下文描述当前架构。
 
 本文记录当前实现的稳定边界。共同业务语义以 [产品能力](product/README.md) 为准，客户端覆盖与差距见 [CURRENT](CURRENT.md)。第 1–7 节主要描述 Android 技术结构，不约束其他客户端界面，也不代表已完成最新业务规则的验收。

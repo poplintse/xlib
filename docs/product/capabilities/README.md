@@ -14,6 +14,8 @@ Client Implementations 使用 implemented / partial / planned / unsupported；�
 - [CAP-READING](reading.md)：离线阅读与按格式定义的位置恢复；当前 TXT 基线已实现。
 - [CAP-PDF-READING](pdf-reading.md)：PDF 版面阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
 - [CAP-EPUB-READING](epub-reading.md)：EPUB 内容阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
+- [CAP-COMIC-READING](comic-reading.md)：0.14.1 第一批 CBZ/CBR 图片漫画阅读，双端 planned；无 OCR。
+- [CAP-KINDLE-READING](kindle-reading.md)：0.14.1 第二批无 DRM MOBI/AZW/AZW3 内容阅读，双端 planned。
 - [CAP-SEARCH](search.md)：书内搜索与临时阅读。
 - [CAP-TOC](toc.md)：目录生成与定位。
 - [CAP-BOOKMARK](bookmark.md)：本地书签。

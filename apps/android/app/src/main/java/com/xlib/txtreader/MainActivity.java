@@ -1157,8 +1157,7 @@ public class MainActivity extends Activity {
         int menuFg = darkTheme ? UiKit.DARK_TEXT : UiKit.LIGHT_TEXT;
         int menuMuted = darkTheme ? UiKit.DARK_MUTED : UiKit.LIGHT_MUTED;
 
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(bg);
+        FrameLayout frame = new ReaderChrome(this, bg);
         readerFrame = frame;
 
         readerRoot = new LinearLayout(this);
@@ -1167,12 +1166,7 @@ public class MainActivity extends Activity {
         readerRoot.setClipChildren(true);
         readerRoot.setClipToPadding(true);
 
-        readerTopBar = new LinearLayout(this);
-        readerTopBar.setGravity(Gravity.CENTER_VERTICAL);
-        readerTopBar.setPadding(dp(8), dp(7), dp(8), dp(7));
-        UiKit.styleCard(this, readerTopBar, menuBg, 22, 8);
-        readerTopBar.setClickable(true);
-        readerTopBar.setVisibility(View.GONE);
+        readerTopBar = ReaderChrome.menu(this, darkTheme, true);
 
         LinearLayout fontControls = new LinearLayout(this);
         fontControls.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -1408,12 +1402,7 @@ public class MainActivity extends Activity {
         topLp.rightMargin = dp(12);
         frame.addView(readerTopBar, topLp);
 
-        readerBottomBar = new LinearLayout(this);
-        readerBottomBar.setOrientation(LinearLayout.VERTICAL);
-        readerBottomBar.setPadding(dp(10), dp(8), dp(10), dp(10));
-        UiKit.styleCard(this, readerBottomBar, menuBg, 24, 10);
-        readerBottomBar.setClickable(true);
-        readerBottomBar.setVisibility(View.GONE);
+        readerBottomBar = ReaderChrome.menu(this, darkTheme, false);
 
         seekPanel = new LinearLayout(this);
         seekPanel.setOrientation(LinearLayout.VERTICAL);

@@ -27,6 +27,7 @@ final class PdfDocument implements AutoCloseable {
     private final Map<Integer, String> searchCache = new LinkedHashMap<>(16, .75f, true);
     private int searchCacheBytes;
     private final PDDocument document;
+    private android.graphics.pdf.PdfRenderer nativeRenderer;
     private final List<PDPage> pages = new ArrayList<>();
     final int pageCount;
     final boolean mayExtract;
@@ -41,6 +42,16 @@ final class PdfDocument implements AutoCloseable {
         // Resolve the page tree once. Repeated indexed access walks flat page trees.
         for (PDPage page : document.getPages()) pages.add(page);
         mayExtract = document.getCurrentAccessPermission().canExtractContent();
+        // Android's native renderer avoids Java rasterization on ordinary PDFs.
+        // Password/unsupported files retain the existing PDFBox rendering path.
+        if(!document.isEncrypted()) {
+            android.os.ParcelFileDescriptor descriptor=null;
+            try {
+                descriptor=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                nativeRenderer=new android.graphics.pdf.PdfRenderer(descriptor);
+                descriptor=null; // PdfRenderer owns the descriptor after construction.
+            }catch(IOException|RuntimeException|LinkageError unavailable){if(descriptor!=null)try{descriptor.close();}catch(IOException ignored){}}
+        }
     }
 
     static void validate(Context context, File file) throws IOException {
@@ -59,9 +70,21 @@ final class PdfDocument implements AutoCloseable {
         float pointsHigh = rotated ? page.getCropBox().getWidth() : page.getCropBox().getHeight();
         float scale = Math.min(Math.max(400, Math.min(width, 1600)) / Math.max(1, pointsWide),
                 (float) Math.sqrt(4_000_000d / Math.max(1d, pointsWide * pointsHigh)));
-        PDFRenderer renderer = new PDFRenderer(document);
-        renderer.setSubsamplingAllowed(true);
-        Bitmap bitmap = renderer.renderImage(index, scale);
+        Bitmap bitmap=null;
+        if(nativeRenderer!=null){
+            try(android.graphics.pdf.PdfRenderer.Page nativePage=nativeRenderer.openPage(index)){
+                bitmap=Bitmap.createBitmap(Math.max(1,Math.round(pointsWide*scale)),Math.max(1,Math.round(pointsHigh*scale)),Bitmap.Config.ARGB_8888);
+                bitmap.eraseColor(android.graphics.Color.WHITE);
+                nativePage.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            }catch(RuntimeException|LinkageError unsupported){
+                if(bitmap!=null){bitmap.recycle();bitmap=null;}
+                // Some framework implementations cannot render this PDF. Keep the established fallback.
+                nativeRenderer.close();nativeRenderer=null;
+            }
+        }
+        if(bitmap==null){
+            PDFRenderer renderer = new PDFRenderer(document);renderer.setSubsamplingAllowed(true);bitmap=renderer.renderImage(index, scale);
+        }
         Text text;
         try { text=text(index); } catch(IOException extractionFailure){text=new Text("",new ArrayList<>());}
         return new Page(bitmap, text.value, text.boxes, pointsWide, pointsHigh);
@@ -138,7 +161,7 @@ final class PdfDocument implements AutoCloseable {
     }
 
     @Override public synchronized void close() throws IOException {
-        clearSearchCache(); pages.clear(); document.close();
+        clearSearchCache(); pages.clear();if(nativeRenderer!=null){nativeRenderer.close();nativeRenderer=null;}document.close();
     }
 
     static final class Text {

@@ -25,17 +25,17 @@ final class PdfCropControls extends LinearLayout {
         setBackgroundColor(dark ? UiKit.DARK_SURFACE : UiKit.LIGHT_SURFACE);
         enabled = new CheckBox(context); enabled.setText("启用裁边"); enabled.setTextColor(color); addView(enabled);
         leftLabel = label(context, color); addView(leftLabel);
-        left = slider(context, dark, "左侧裁边百分比"); addView(left);
+        left = slider(context, dark, "左侧裁边百分比"); addView(left, new LayoutParams(-1, UiKit.dp(context, 48)));
         rightLabel = label(context, color); addView(rightLabel);
-        right = slider(context, dark, "右侧裁边百分比"); addView(right);
+        right = slider(context, dark, "右侧裁边百分比"); addView(right, new LayoutParams(-1, UiKit.dp(context, 48)));
         TextView note = label(context, color);
-        note.setText("本次应用运行内所有 PDF 共用，重启后关闭。只调整显示；裁到正文时可减小比例或恢复原页。");
+        note.setText("拖动比例即启用，页面实时预览。本次运行内所有 PDF 共用，重启后关闭。");
         addView(note);
         bind(PdfCropSettings.current());
         enabled.setOnCheckedChangeListener((button, checked) -> publish());
         SeekBar.OnSeekBarChangeListener changes = new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar bar, int progress, boolean user) { publish(); }
-            public void onStartTrackingTouch(SeekBar bar) { }
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) { if(user&&!enabled.isChecked())enabled.setChecked(true);publish(); }
+            public void onStartTrackingTouch(SeekBar bar) { if(!enabled.isChecked())enabled.setChecked(true);bar.getParent().requestDisallowInterceptTouchEvent(true); }
             public void onStopTrackingTouch(SeekBar bar) { }
         };
         left.setOnSeekBarChangeListener(changes); right.setOnSeekBarChangeListener(changes);
@@ -56,7 +56,7 @@ final class PdfCropControls extends LinearLayout {
     private void updateLabels() {
         leftLabel.setText(String.format(Locale.getDefault(), "左侧裁去 %d%%", left.getProgress()));
         rightLabel.setText(String.format(Locale.getDefault(), "右侧裁去 %d%%", right.getProgress()));
-        left.setEnabled(enabled.isChecked()); right.setEnabled(enabled.isChecked());
+        // Sliders remain usable while off: dragging enables cropping automatically.
     }
     private void publish() {
         if (binding) return;

@@ -2,6 +2,8 @@
 
 ## 当前结论
 
+本文件仍限定 0.13 的 PDF/EPUB 范围。下一版本的 CBZ/CBR 与无 DRM MOBI/AZW/AZW3 单独见 [0.14.1 需求分析](plans/0.14.1.md)及[技术设计](../architecture/0.14.1-ebook-formats.md)，不追溯加入 0.13，不表示现有 v2 已接受新格式。
+
 用户已确认 **Android 先行、先做 PDF，再做 EPUB；Android 验证后实施 iOS**。PDF 密码输入，以及 PDF/EPUB 的搜索、用户书签、正文复制和阅读进度同步均纳入 [0.13.0](plans/0.13.0.md)。开发期间客户端保持 0.12.0，完成对应客户端全部需求并验收后才升级。本文件是需求，不是已实现或已发布的证明；当前实现与测试证据见 [开发验证记录](plans/0.13.0-validation.md)。
 
 [CAP-PDF-READING](capabilities/pdf-reading.md)、[CAP-EPUB-READING](capabilities/epub-reading.md) 为 active；双端已实现当前支持子集。iOS 大文档真机测量与连续切书已有[实际证据](plans/0.13.0-ios-device-validation.md)，复杂真实文件、低端设备与完整性能预算验收仍未完成，能力状态保留 partial。搜索、书签和同步扩展已有能力；[CAP-TEXT-COPY](capabilities/text-copy.md) 根据用户明确交付承诺提升为 active Shared Optional Capability，见 [Decision 0017](decisions/0017-multi-format-release-scope.md)。密码输入属于 PDF 阅读流程，不另建 Capability 或平台 Feature。

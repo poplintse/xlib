@@ -2,7 +2,7 @@
 
 Status: active
 Type: Product Capability
-Introduced From: 用户明确要求 0.14 第二批支持无 DRM 的 MOBI / AZW / AZW3。
+Introduced From: 用户明确要求 0.14.1 第二批支持无 DRM 的 MOBI / AZW / AZW3。
 
 ## Purpose
 
@@ -27,7 +27,7 @@ Introduced From: 用户明确要求 0.14 第二批支持无 DRM 的 MOBI / AZW /
 
 ## API / Contract
 
-本地阅读不需要服务。现行机器契约尚不接受 Kindle 定位；拟议扩展见 [技术设计](../../architecture/0.14.0-ebook-formats.md)。实施前完成正文规范/定位夹具及 API、Backend、双端协同，不假冒 EPUB 定位或 TXT offset。只同步进度，不上传正文、文件或书签。
+本地阅读不需要服务。现行机器契约尚不接受 Kindle 定位；拟议扩展见 [技术设计](../../architecture/0.14.1-ebook-formats.md)。实施前完成正文规范/定位夹具及 API、Backend、双端协同，不假冒 EPUB 定位或 TXT offset。只同步进度，不上传正文、文件或书签。
 
 ## Edge Cases
 
@@ -37,15 +37,17 @@ MOBI6/KF8/混合文件、错误后缀、未知编码、缺失目录/图片、DRM
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | planned | 0.14 第二批，在第一批双端验收后先行 |
-| iOS | planned | 第二批业务语义验证后独立实现 |
+| Android | planned | 0.14.1 第二批，第一批联合验收后与 iOS 并行 |
+| iOS | planned | 0.14.1 第二批，与 Android 并行；同时负责公共部分 |
 | Backend | unsupported | 不转换或渲染正文；拟议进度支持归 CAP-PROGRESS-SYNC |
 
 其他客户端未评估，见矩阵。
 
 ## Source
 
-用户确认“第二批是无 DRM 的 MOBI／AZW／AZW3”；[0.14 需求](../plans/0.14.0.md)、[Decision 0018](../decisions/0018-ebook-format-batches.md)。active 来自明确产品需求，非从某一解析库自动推导范围。
+用户确认“第二批是无 DRM 的 MOBI／AZW／AZW3”；[0.14.1 需求](../plans/0.14.1.md)、[Decision 0018](../decisions/0018-ebook-format-batches.md)。active 来自明确产品需求，非从某一解析库自动推导范围。
+
+用户最新确认的需求版本、双端并行与公共归属见 [Decision 0019](../decisions/0019-parallel-clients-txt-ui-baseline.md)；平台界面规范留在客户端和交付计划。
 
 ## Related Capabilities
 

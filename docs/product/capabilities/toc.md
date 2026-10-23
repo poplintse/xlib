@@ -16,6 +16,8 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 本能力当前定义 TXT 章节识别与生成；EPUB 内置目录随 CAP-EPUB-READING 定义，PDF 内置大纲尚待评估，不把本规则直接传播到新格式。
 
+0.14.1 planned 的 Kindle 有效内置目录由 [CAP-KINDLE-READING](kindle-reading.md)定义，目标为其规范内容锚点；漫画页码导航不是 TXT 章节生成，不对漫画应用 TXT 正则或虚构章节。既有 TXT offset 规则不扩展成新格式定位。
+
 目录位置使用原始字节 offset；源文件变化后旧目录不可直接复用。章节识别规则和误识别处理尚未统一为跨端验收。
 
 ## Data

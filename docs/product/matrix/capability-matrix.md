@@ -14,6 +14,8 @@
 | [CAP-READING](../capabilities/reading.md) | active | done | done | planned | not-evaluated | not-evaluated | unsupported |
 | [CAP-PDF-READING](../capabilities/pdf-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-EPUB-READING](../capabilities/epub-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-COMIC-READING](../capabilities/comic-reading.md) | active | planned | planned | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-KINDLE-READING](../capabilities/kindle-reading.md) | active | planned | planned | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-SEARCH](../capabilities/search.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-TOC](../capabilities/toc.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-BOOKMARK](../capabilities/bookmark.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
@@ -24,10 +26,12 @@
 | [CAP-CLOUD-DATA-CONTROL](../capabilities/cloud-data-control.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
 | [CAP-TEXT-COPY](../capabilities/text-copy.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 
+0.14.1 新范围见 [需求分析](../plans/0.14.1.md)：CBZ/CBR → 无 DRM MOBI/AZW/AZW3，同批双端并行、公共部分由 iOS agent 负责、界面遵循本端 TXT 基线（R014-15），双端均未实现。既有通用能力行的 done 仍表示当前 TXT/PDF/EPUB 支持范围；书库/恢复/书签、Kindle 搜索/复制/偏好和新格式进度同步/单书云端删除均为 **0.14.1 扩展 planned**，不因既有行 done 推断已交付。Backend 的进度扩展也为 planned；两项阅读能力的 Backend unsupported 仅表示不承担正文阅读。漫画正文搜索/复制不适用且不包含 OCR，不能把整端 CAP-SEARCH/CAP-TEXT-COPY 改成 unsupported。其他客户端没有自动新增计划。
+
 2026-10-23 静态核对发现的 iOS PDF 页内搜索起点和书首搜索回绕入口缺口（I01/I02）已按共同规则修复，CAP-SEARCH 的 iOS 状态恢复 done；见 [搜索补齐记录](../plans/0.13.0-ios-search-completion.md)。两端完成与剩余工作的统一入口见 [功能补齐清单](../plans/0.13.0-client-completion-review.md)。done 不表示复杂文件、性能预算及发布验收已完成。
 
 候选能力的 done 仅表示已存在实现，不表示正式产品承诺。Web / Windows 未立项，无对应空客户端文件。Shared Optional 的选择由客户端范围决定。所有 partial 的具体原因见能力及客户端文档。iOS 新导入时间充当阅读时间的问题已修复，历史记录保持原样；0.11.0 双端真机跨设备接续已由用户确认通过，证据范围见 [P8 验收记录](../../architecture/p8-system-validation.md)。Android 批量导入和搜索起点选择属于已有能力扩展，不据此给其他端新增计划。
 
-PDF/EPUB 的导入、阅读、密码、搜索、书签、复制和 v2 同步已有双端实现及自动化证据；Backend 已有类型化协议与 PostgreSQL 迁移。Android 长设备名称响应兼容问题已修复。iOS 已追加 iPhone 15 Pro Max 的六类大文档 Release 测量及 30 次交替切书，见 [真机验证](../plans/0.13.0-ios-device-validation.md)。格式阅读保留 partial，表示复杂真实样本、低端设备、完整内存口径与最终性能验收仍有边界，不表示缺少本地入口或完全未做真机测量。支持子集、限制、测试和跨端接续结果见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。版本仍为 0.12.0，未发布、未部署。
+PDF/EPUB 的导入、阅读、密码、搜索、书签、复制和 v2 同步已有双端实现及自动化证据；Backend 已有类型化协议与 PostgreSQL 迁移。Android 长设备名称响应兼容问题已修复。iOS 已追加 iPhone 15 Pro Max 的六类大文档 Release 测量及 30 次交替切书，见 [真机验证](../plans/0.13.0-ios-device-validation.md)。格式阅读保留 partial，表示复杂真实样本、低端设备、完整内存口径与最终性能验收仍有边界，不表示缺少本地入口或完全未做真机测量。支持子集、限制、测试和跨端接续结果见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。当前版本与清单状态以 [CURRENT](../../CURRENT.md) 为准；源码改号不等于已发布或部署。
 
 Android 书架手势、进度条反馈及页内拖动选文的实现分类见 [Android 客户端](../clients/android.md)；下一步 iOS 工作见 [iOS 交互需求](../clients/ios-interaction-requirements.md)。CAP-LIBRARY / CAP-READING 的既有业务范围已实现，后续交互完善不将它们改为 planned 或 unsupported。CAP-TEXT-COPY 已因明确交付承诺升为 active，实现状态不表示本版本真机或发布验收完成。

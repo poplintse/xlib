@@ -14,6 +14,8 @@ CAP-SYNC-IDENTITY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL 的服务端职�
 
 ## Planned Capabilities
 
+0.14.1 的 CAP-PROGRESS-SYNC / CAP-CLOUD-DATA-CONTROL 格式扩展 planned：由 iOS agent 统一负责 Backend、API/OpenAPI、PostgreSQL 迁移和共同测试，与双端客户端开发同期推进；为 CBZ/CBR、无 DRM Kindle 的类型化进度提供校验、读取、派生进度、兼容冲突和单书删除，保持 PostgreSQL 与现有认证/裁决规则。拟议位置与实施依赖见 [技术设计](../../architecture/0.14.1-ebook-formats.md)；现行 OpenAPI 尚不接受新定位，Backend 不承担解包、正文转换或 OCR。
+
 更强身份认证是方向，方案未定，不据此创建密码/验证码能力。
 
 ## Unsupported Capabilities

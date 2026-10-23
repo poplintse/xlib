@@ -21,3 +21,5 @@
 
 已有 [docs/DECISIONS.md](../../DECISIONS.md) 的 D-001～D-008 保留原编号和历史，不复制成新决策。发现过期或冲突时相互链接，不通过删掉旧记录掩盖变化。
 - [0017 多格式 0.13.0 范围与复制升格](0017-multi-format-release-scope.md)：先 PDF，密码输入与搜索/书签/复制/进度同步纳入；复制升为 active Shared Optional，协议待协同实施。
+- [0018 电子书原 0.14 分批方案](0018-ebook-format-batches.md)：保留格式范围与能力划分；当前 0.14.1 的并行顺序、公共归属及 TXT 界面基线以 0019 为准。
+- [0019 双端并行与 TXT 界面基线](0019-parallel-clients-txt-ui-baseline.md)：当前目标 0.14.1；同批双端并行，所有公共部分由 iOS 负责，界面/操作/按钮遵循本端 TXT 阅读器；取代 0018 的原串行安排。

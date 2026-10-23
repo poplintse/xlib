@@ -17,6 +17,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.ImageButton;
+import android.widget.SeekBar;
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import java.io.File;
 import java.util.ArrayList;
@@ -40,7 +42,7 @@ public final class DocumentReaderActivity extends Activity {
     private long readAt;
     private boolean temporary, ready, resumed, opening;
     private volatile boolean destroyed;
-    private int generation;
+    private volatile int generation;
     private PdfPageView pdfView;
     private TextView status, textNotice;
     private Button copy, cancel, returnToReading;
@@ -55,6 +57,15 @@ public final class DocumentReaderActivity extends Activity {
     private final List<DocumentSearch.Hit> searchHits = new ArrayList<>();
     private DocumentSyncSession sync;
     private AlertDialog remoteDialog;
+    private ReaderChrome readerChrome;
+    private LinearLayout readerTopBar, readerBottomBar, seekPanel, selectionBar;
+    private Button progressButton;
+    private TextView seekPercentage;
+    private SeekBar seekBar;
+    private boolean readerMenusOpen, seekTracking;
+    private final List<ImageButton> readerIcons = new ArrayList<>();
+    private ImageButton themeButton, keepAwakeButton;
+    private int displayedPdfPage=-1;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -70,6 +81,7 @@ public final class DocumentReaderActivity extends Activity {
     }
 
     private void buildUi() {
+        if ("pdf".equals(book.format)) { buildPdfUi(); return; }
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(dark ? UiKit.DARK_SURFACE : UiKit.LIGHT_SURFACE);
         LinearLayout top = row();
@@ -103,6 +115,111 @@ public final class DocumentReaderActivity extends Activity {
         bottom.addView(button("同步", this::showSync));
         android.widget.HorizontalScrollView navigation=new android.widget.HorizontalScrollView(this); navigation.addView(bottom); root.addView(navigation); setContentView(root);
     }
+
+    /** Same surface, floating cards, icons and progress control as the TXT reader. */
+    private void buildPdfUi() {
+        readerChrome = new ReaderChrome(this, dark ? UiKit.DARK_BACKGROUND : UiKit.LIGHT_BACKGROUND);
+        readerChrome.setOnApplyWindowInsetsListener((view,insets)->{view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
+        content = new FrameLayout(this);
+        pdfView = new PdfPageView(this, new PdfPageView.Listener() {
+            public void selectionChanged(boolean selected) {
+                if(copy==null)return;
+                copy.setVisibility(selected?View.VISIBLE:View.GONE); cancel.setVisibility(selected?View.VISIBLE:View.GONE);
+                selectionBar.setVisibility(selected||temporary?View.VISIBLE:View.GONE);
+                if(selected)setReaderMenus(false);
+            }
+            public void panned(double y) {
+                if(resumed&&position!=null&&!temporary&&ready&&!opening&&(sync==null||sync.canRead())) {
+                    position=DocumentLocator.pdf(position.page,position.pageCount,y);commit(position,null);updateStatus();
+                }
+            }
+            public void tapped(float fraction) {
+                if(!ready||opening)return;
+                if(fraction>=.30f&&fraction<.60f)setReaderMenus(true);else step(fraction<.30f?-1:1);
+            }
+            public void turned(int direction) { step(direction); }
+            public boolean dismissMenus() { if(!readerMenusOpen)return false;setReaderMenus(false);return true; }
+        });
+        pdfView.background(dark ? UiKit.DARK_BACKGROUND : UiKit.LIGHT_BACKGROUND);
+        content.addView(pdfView,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);body.topMargin=dp(7);body.bottomMargin=dp(26);
+        readerChrome.addView(content,body);
+        status=new TextView(this);status.setGravity(Gravity.CENTER);status.setTextSize(11);status.setSingleLine(true);
+        FrameLayout.LayoutParams footer=new FrameLayout.LayoutParams(-1,dp(24),Gravity.BOTTOM);readerChrome.addView(status,footer);
+        textNotice=new TextView(this);textNotice.setTextSize(12);textNotice.setPadding(dp(16),dp(8),dp(16),dp(8));textNotice.setVisibility(View.GONE);
+        FrameLayout.LayoutParams notice=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);notice.topMargin=dp(68);readerChrome.addView(textNotice,notice);
+        readerTopBar=ReaderChrome.menu(this,dark,true);
+        LinearLayout zoom=row();
+        Button smaller=button("−",()->pdfView.zoomBy(.8f));smaller.setContentDescription("缩小 PDF");
+        Button larger=button("+",()->pdfView.zoomBy(1.25f));larger.setContentDescription("放大 PDF");
+        zoom.addView(smaller,new LinearLayout.LayoutParams(dp(44),dp(42)));zoom.addView(larger,new LinearLayout.LayoutParams(dp(44),dp(42)));
+        readerTopBar.addView(zoom,new LinearLayout.LayoutParams(0,dp(42),1));
+        addReaderIcon(readerTopBar,R.drawable.ic_search,"搜索",this::showSearch);
+        themeButton=addReaderIcon(readerTopBar,dark?R.drawable.ic_sun:R.drawable.ic_moon,"切换阅读主题",()->{
+            dark=!dark;new ReadingPreferences(database).setAppTheme(dark?ReaderSettingsOptions.THEME_DARK:ReaderSettingsOptions.THEME_LIGHT);applyPdfTheme();
+        });
+        keepAwakeButton=addReaderIcon(readerTopBar,R.drawable.ic_screen_lock,"保持屏幕常亮",()->{
+            ReadingPreferences p=new ReadingPreferences(database);p.setReadingKeepScreenOn(!p.readingKeepScreenOn());applyKeepAwake();
+        });
+        addReaderIcon(readerTopBar,R.drawable.ic_settings,"PDF 裁边",this::showPdfCrop);
+        FrameLayout.LayoutParams top=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);top.setMargins(dp(12),dp(8),dp(12),0);readerChrome.addView(readerTopBar,top);
+        readerBottomBar=ReaderChrome.menu(this,dark,false);
+        seekPanel=new LinearLayout(this);seekPanel.setGravity(Gravity.CENTER_VERTICAL);seekPanel.setVisibility(View.GONE);
+        seekPercentage=new TextView(this);seekPercentage.setTextSize(13);seekPanel.addView(seekPercentage,new LinearLayout.LayoutParams(dp(58),dp(44)));
+        seekBar=new SeekBar(this);seekBar.setContentDescription("阅读进度");UiKit.styleReaderSeekBar(this,seekBar,dark);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int value,boolean user){
+                if(position==null)return;double progress=value/(double)position.pageCount;
+                seekPercentage.setText(String.format(Locale.getDefault(),"%.1f%%",progress*100));
+            }
+            public void onStartTrackingTouch(SeekBar bar){seekTracking=true;}
+            public void onStopTrackingTouch(SeekBar bar){seekTracking=false;if(pdf!=null)navigate(DocumentLocator.pdf(bar.getProgress(),pdf.pageCount,0),true);}
+        });
+        seekPanel.addView(seekBar,new LinearLayout.LayoutParams(0,dp(44),1));readerBottomBar.addView(seekPanel);
+        LinearLayout nav=row();addReaderIcon(nav,R.drawable.ic_toc,"跳页",this::jump);addReaderIcon(nav,R.drawable.ic_bookmark,"书签",this::showBookmarks);
+        addReaderIcon(nav,R.drawable.ic_progress_back,"上一页",()->step(-1));
+        progressButton=button("",()->seekPanel.setVisibility(seekPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));progressButton.setContentDescription("调整阅读进度");progressButton.setTextSize(11);
+        progressButton.setOnLongClickListener(v->{jump();return true;});nav.addView(progressButton,new LinearLayout.LayoutParams(0,dp(46),1));
+        addReaderIcon(nav,R.drawable.ic_progress_forward,"下一页",()->step(1));
+        addReaderIcon(nav,R.drawable.ic_more,"阅读设置",()->new AlertDialog.Builder(this).setTitle(book.title)
+                .setItems(new String[]{"PDF 裁边","跳页","书签","同步","返回书架"},(d,i)->{if(i==0)showPdfCrop();else if(i==1)jump();else if(i==2)showBookmarks();else if(i==3)showSync();else finish();}).show());
+        readerBottomBar.addView(nav);
+        FrameLayout.LayoutParams bottom=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bottom.setMargins(dp(12),0,dp(12),dp(26));readerChrome.addView(readerBottomBar,bottom);
+        selectionBar=ReaderChrome.menu(this,dark,true);
+        copy=button("复制",()->{String value=pdfView.selectedText();if(!value.isEmpty()){((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("",value));clearSelection();}});
+        cancel=button("取消选文",this::clearSelection);copy.setVisibility(View.GONE);cancel.setVisibility(View.GONE);
+        returnToReading=button("返回正式阅读",()->{temporary=false;if(sync!=null)sync.temporary(false);returnToReading.setVisibility(View.GONE);selectionBar.setVisibility(View.GONE);navigate(formal,false);});returnToReading.setVisibility(View.GONE);
+        selectionBar.addView(copy);selectionBar.addView(cancel);selectionBar.addView(returnToReading);
+        FrameLayout.LayoutParams selected=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);selected.topMargin=dp(76);readerChrome.addView(selectionBar,selected);
+        setContentView(readerChrome);applyPdfTheme();applyKeepAwake();
+    }
+    private ImageButton addReaderIcon(LinearLayout parent,int resource,String label,Runnable action) {
+        ImageButton icon=ReaderChrome.icon(this,dark,resource,label,action);readerIcons.add(icon);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(42),dp(44));lp.leftMargin=dp(4);parent.addView(icon,lp);return icon;
+    }
+    private void setReaderMenus(boolean visible) {
+        if(readerTopBar==null)return;readerMenusOpen=visible;
+        readerTopBar.setVisibility(visible?View.VISIBLE:View.GONE);readerBottomBar.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(!visible)seekPanel.setVisibility(View.GONE);
+        if(textNotice!=null)textNotice.setVisibility(visible&&pdfView.hasNoText()?View.VISIBLE:View.GONE);
+    }
+    private void applyKeepAwake() {
+        boolean enabled=new ReadingPreferences(database).readingKeepScreenOn();
+        if(enabled&&resumed)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(keepAwakeButton!=null)keepAwakeButton.setContentDescription(enabled?"关闭屏幕常亮":"保持屏幕常亮");
+    }
+    private void applyPdfTheme() {
+        int background=dark?UiKit.DARK_BACKGROUND:UiKit.LIGHT_BACKGROUND,foreground=dark?UiKit.DARK_TEXT:UiKit.LIGHT_TEXT,surface=dark?UiKit.DARK_SURFACE:UiKit.LIGHT_SURFACE;
+        readerChrome.setBackgroundColor(background);pdfView.background(background);status.setTextColor(dark?UiKit.DARK_MUTED:UiKit.LIGHT_MUTED);textNotice.setTextColor(foreground);
+        readerTopBar.setBackground(UiKit.rounded(this,surface,22));readerBottomBar.setBackground(UiKit.rounded(this,surface,24));selectionBar.setBackground(UiKit.rounded(this,surface,22));
+        for(ImageButton icon:readerIcons)UiKit.styleIconButton(this,icon,foreground,dark?UiKit.DARK_SURFACE_VARIANT:UiKit.LIGHT_SURFACE_VARIANT,14);
+        for(Button b:new Button[]{copy,cancel,returnToReading,progressButton})UiKit.styleButton(this,b,Color.TRANSPARENT,foreground,14);
+        LinearLayout zoom=(LinearLayout)readerTopBar.getChildAt(0);for(int i=0;i<zoom.getChildCount();i++)UiKit.styleButton(this,(Button)zoom.getChildAt(i),dark?UiKit.DARK_SURFACE_VARIANT:UiKit.LIGHT_SURFACE_VARIANT,foreground,14);
+        themeButton.setImageResource(dark?R.drawable.ic_sun:R.drawable.ic_moon);seekPercentage.setTextColor(foreground);UiKit.styleReaderSeekBar(this,seekBar,dark);
+        getWindow().setStatusBarColor(background);getWindow().setNavigationBarColor(background);
+        getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+    }
     private LinearLayout row() { LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); return row; }
     private Button button(String title, Runnable action) { Button b = new Button(this); b.setText(title); b.setTextSize(13); b.setMinWidth(0); b.setMinimumWidth(0); b.setOnClickListener(v -> action.run()); return b; }
     private int dp(int value) { return UiKit.dp(this, value); }
@@ -111,10 +228,15 @@ public final class DocumentReaderActivity extends Activity {
         if (!ready || opening || pdf == null) return;
         clearSelection();
         PdfCropControls controls = new PdfCropControls(this, dark, settings -> pdfView.crop(settings));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("PDF 裁边").setView(controls)
+        AlertDialog dialog = new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("PDF 裁边").setView(controls)
                 .setPositiveButton("完成", null).setNeutralButton("恢复原页", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> controls.reset());
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(dark?UiKit.DARK_ACCENT:UiKit.LIGHT_ACCENT);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(dark?UiKit.DARK_ACCENT:UiKit.LIGHT_ACCENT);
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){window.setGravity(Gravity.BOTTOM);window.setDimAmount(0);window.getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);window.setBackgroundDrawable(UiKit.rounded(this,dark?UiKit.DARK_SURFACE:UiKit.LIGHT_SURFACE,24));window.setLayout(getResources().getDisplayMetrics().widthPixels-dp(24),-2);}
+        setReaderMenus(false);
     }
 
     private void openPdf(String password, boolean retry) {
@@ -233,6 +355,7 @@ public final class DocumentReaderActivity extends Activity {
         temporary=false; selectedSearchHit=null; searchHits.clear();
         returnToReading.setVisibility(View.GONE); textNotice.setVisibility(View.GONE);
         position=formal; sourceHash=null;
+        displayedPdfPage=-1;
         pdfView.release();
         if(epubView!=null){content.removeView(epubView);epubView.release();epubView=null;}
         PdfDocument previousPdf=pdf; EpubDocument previousEpub=epub; pdf=null; epub=null;
@@ -266,6 +389,10 @@ public final class DocumentReaderActivity extends Activity {
     }
     private void updateStatus() {
         status.setText(locationLabel(position));
+        if(progressButton!=null){
+            progressButton.setText(String.format(Locale.getDefault(),"%d / %d\n%.1f%%",position.page+1,position.pageCount,position.progress()*100));
+            if(!seekTracking){seekBar.setMax(Math.max(0,position.pageCount-1));seekBar.setProgress(position.page);seekPercentage.setText(String.format(Locale.getDefault(),"%.1f%%",position.progress()*100));}
+        }
     }
     private String locationLabel(DocumentLocator p) { return String.format(Locale.getDefault(), "第 %d / %d %s · %.1f%%", "pdf".equals(p.format)?p.page+1:p.spineIndex+1, "pdf".equals(p.format)?p.pageCount:p.spineCount, "pdf".equals(p.format)?"页":"章", p.progress()*100); }
     private void navigate(DocumentLocator target, boolean user) { navigate(target, user, null, success -> { }); }
@@ -281,14 +408,28 @@ public final class DocumentReaderActivity extends Activity {
                 position=target;if(temporary&&selectedSearchHit!=null&&target.equals(selectedSearchHit.locator))epubView.highlight(selectedSearchHit.start,selectedSearchHit.end-selectedSearchHit.start);if((preservedTime!=null||(user&&!temporary))&&!commit(target,preservedTime)){completion.completed(false);return;}updateStatus();completion.completed(true);
             });return;
         }
+        if(target.page==displayedPdfPage){
+            position=target;pdfView.position(target.y);
+            if(temporary&&selectedSearchHit!=null&&target.equals(selectedSearchHit.locator))pdfView.highlight(selectedSearchHit.start,selectedSearchHit.end);
+            if((preservedTime!=null||(user&&!temporary))&&!commit(target,preservedTime)){completion.completed(false);return;}
+            updateStatus();completion.completed(true);return;
+        }
+        PdfDocument.Page cached=pdfView.cachedPage(target.page);
+        if(cached!=null){
+            position=target;displayedPdfPage=target.page;pdfView.page(cached,target.y,target.page);
+            if(temporary&&selectedSearchHit!=null&&target.equals(selectedSearchHit.locator))pdfView.highlight(selectedSearchHit.start,selectedSearchHit.end);
+            if((preservedTime!=null||(user&&!temporary))&&!commit(target,preservedTime)){completion.completed(false);return;}
+            updateStatus();completion.completed(true);return;
+        }
         worker.execute(() -> {
+            if(destroyed||request!=generation){main.post(()->completion.completed(false));return;}
             try {
                 PdfDocument.Page result = pdf.render(target.page, getResources().getDisplayMetrics().widthPixels);
                 main.post(() -> {
                     if (destroyed || request != generation) { result.bitmap.recycle(); completion.completed(false); return; }
                     if(!resumed&&(user||preservedTime!=null)){result.bitmap.recycle();completion.completed(false);return;}
-                    position = target; pdfView.page(result, target.y);
-                    textNotice.setVisibility(result.text.trim().isEmpty()?View.VISIBLE:View.GONE);
+                    position = target; displayedPdfPage=target.page;pdfView.page(result, target.y,target.page);
+                    textNotice.setVisibility(result.text.trim().isEmpty()&&readerMenusOpen?View.VISIBLE:View.GONE);
                     textNotice.setText(pdf.mayExtract?"此页无可靠文本层，无法搜索或复制本页文字；仍可阅读、添加书签和同步位置。":"此 PDF 禁止提取文字，搜索与复制不可用；仍可阅读、添加书签和同步位置。");
                     if(temporary&&selectedSearchHit!=null&&target.equals(selectedSearchHit.locator))pdfView.highlight(selectedSearchHit.start,selectedSearchHit.end);
                     if ((preservedTime != null || (user && !temporary)) && !commit(target, preservedTime)) { completion.completed(false); return; }
@@ -425,6 +566,7 @@ public final class DocumentReaderActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if (!epubSelection.isEmpty() || (pdfView != null && pdfView.hasSelection())) { clearSelection(); return; }
+        if(readerMenusOpen){setReaderMenus(false);return;}
         if (temporary) { temporary = false; if (sync != null) sync.temporary(false); returnToReading.setVisibility(View.GONE); navigate(formal, false); return; }
         super.onBackPressed();
     }
@@ -442,6 +584,7 @@ public final class DocumentReaderActivity extends Activity {
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (!destroyed && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if(pdfView!=null)pdfView.trimPages(true);
             PdfDocument session=pdf;
             if(session!=null)worker.execute(session::clearSearchCache);
         }

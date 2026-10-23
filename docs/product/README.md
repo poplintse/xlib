@@ -6,13 +6,17 @@ XLib 帮助用户管理本地书籍与文档、离线阅读和恢复阅读位置
 
 已确认先 PDF 后 EPUB，密码 PDF 提示输入；PDF/EPUB 的搜索、书签、复制与阅读进度同步均纳入 0.13.0。格式定位、受限文本、密码流程、验收及其余待决项见 [PDF / EPUB 阅读需求](multi-format-reading.md)。这些范围来自明确产品决定，不由某客户端实现自动传播。
 
-当前需求归入 [0.13.0 开发目标](plans/0.13.0.md)：开发期间客户端保持 0.12.0，完成对应需求并验收后再升为 0.13.0。未决细化项在计划内跟踪，不自动视为已确认范围。
+PDF/EPUB 及本轮既有交互需求归入 [0.13.0 开发目标](plans/0.13.0.md)，其中记录该版本原开发/升级规则；当前源码版本和清单状态以 [CURRENT](../CURRENT.md)及版本源为准。未决细化项在计划内跟踪，不自动视为已确认范围。
 
 当前双端已完成和需补齐的工作见 [0.13 功能完成清单](plans/0.13.0-client-completion-review.md)，区分实际业务缺口、验收缺口与未承诺增强。
+
+下一版本目标为 [0.14.1 电子书格式扩展](plans/0.14.1.md)：第一批 CBZ/CBR，第二批无 DRM 的 MOBI/AZW/AZW3。新增 [CAP-COMIC-READING](capabilities/comic-reading.md) 和 [CAP-KINDLE-READING](capabilities/kindle-reading.md)，Android/iOS 均为 planned。需求、[技术架构](../architecture/0.14.1-ebook-formats.md)和 [agent 交接](plans/0.14.1-agent-handoff.md)已建立；尚未开发、未修改现行 API 或版本，不替代 0.13 收口。用户明确要求本版本每批双端并行，全部界面/操作遵循本端 TXT 阅读器，所有公共新增/修改由 iOS agent 负责；详见 [Decision 0019](decisions/0019-parallel-clients-txt-ui-baseline.md)。
 
 ## Development Model
 
 本项目采用渐进式多客户端开发：先完成一个客户端，再从已验证行为中提炼产品能力，逐步开发其他客户端。已实现客户端只能作为业务理解、已验证行为和 UI/交互参考，不能自动成为其他客户端的完整需求。
+
+0.14.1 按用户明确指令采用同批双端并行，替代一般模型的客户端串行顺序；跨客户端需求仍来自共同 Capability/Contract，不来自另一端 UI。各端新格式界面必须沿用本端当前 TXT 规范，公共部分统一归 iOS，格式批次仍顺序推进。该例外不追溯修改 0.13 的交付记录。
 
 需求来源优先级：
 

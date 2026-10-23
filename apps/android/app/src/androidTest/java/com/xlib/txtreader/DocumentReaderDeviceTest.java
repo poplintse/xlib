@@ -47,6 +47,7 @@ public class DocumentReaderDeviceTest {
     private DocumentReaderActivity activity;
     @Before public void setup() throws Exception {
         assertTrue("Use a disposable emulator",android.os.Build.HARDWARE.contains("ranchu")||android.os.Build.HARDWARE.contains("goldfish"));
+        PdfCropSettings.reset();
         context=instrument.getTargetContext();context.deleteDatabase("xlib.db");
         context.getSharedPreferences("xlib_reader",0).edit().clear().commit();
         database=LocalDatabase.open(context,context.getSharedPreferences("xlib_reader",0));
@@ -59,13 +60,14 @@ public class DocumentReaderDeviceTest {
         while(SystemClock.uptimeMillis()<end){instrument.waitForIdleSync();if(check.getAsBoolean())return;Thread.sleep(40);}
         throw new AssertionError("Reader operation timed out");
     }
-    private void launch(Book b){activity=(DocumentReaderActivity)instrument.startActivitySync(new Intent(context,DocumentReaderActivity.class).putExtra("bookId",b.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+    private void launch(Book b)throws Exception{activity=(DocumentReaderActivity)instrument.startActivitySync(new Intent(context,DocumentReaderActivity.class).putExtra("bookId",b.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));instrument.waitForIdleSync();Thread.sleep(350);}
     private Book save(File file,String format)throws Exception{
         Book b=new Book();b.id=991;b.title=b.sourceName="device-test."+format;b.format=format;b.encoding="UTF-8";b.path=file.getAbsolutePath();b.fileSize=file.length();
         assertTrue(database.saveBooks(List.of(b),null,0,0));return b;
     }
     private void click(String label)throws Exception{
         long end=SystemClock.uptimeMillis()+8000;
+        boolean revealed=false;
         while(SystemClock.uptimeMillis()<end){
             AccessibilityNodeInfo root=instrument.getUiAutomation().getRootInActiveWindow();
             if(root!=null)for(AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
@@ -74,9 +76,20 @@ public class DocumentReaderDeviceTest {
                 while(target!=null&&!target.isClickable())target=target.getParent();
                 if(target!=null&&target.performAction(AccessibilityNodeInfo.ACTION_CLICK)){instrument.waitForIdleSync();return;}
             }
+            AccessibilityNodeInfo described=byDescription(root,label);
+            if(described!=null&&described.performAction(AccessibilityNodeInfo.ACTION_CLICK)){instrument.waitForIdleSync();return;}
+            if(!revealed&&activity!=null&&field(activity,"readerChrome")!=null&&!(boolean)field(activity,"readerMenusOpen")){
+                revealed=true;View page=(View)field(activity,"pdfView");int[] xy=new int[2];instrument.runOnMainSync(()->page.getLocationOnScreen(xy));
+                long down=SystemClock.uptimeMillis();sendPointer(down,MotionEvent.ACTION_DOWN,xy[0]+page.getWidth()*.45f,xy[1]+page.getHeight()/2f);sendPointer(down,MotionEvent.ACTION_UP,xy[0]+page.getWidth()*.45f,xy[1]+page.getHeight()/2f);
+                Thread.sleep(android.view.ViewConfiguration.getDoubleTapTimeout()+80);
+            }
             Thread.sleep(50);
         }
         throw new AssertionError("Missing control: "+label);
+    }
+    private AccessibilityNodeInfo byDescription(AccessibilityNodeInfo node,String label){
+        if(node==null)return null;if(label.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))return node;
+        for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo found=byDescription(node.getChild(i),label);if(found!=null)return found;}return null;
     }
     private void input(String value)throws Exception{
         AccessibilityNodeInfo root=instrument.getUiAutomation().getRootInActiveWindow();

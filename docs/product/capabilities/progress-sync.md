@@ -14,6 +14,8 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
+0.14.1 planned 扩展：CBZ/CBR 和无 DRM Kindle 接入本能力，阅读阶段、时间裁决、双方百分比、活动书上传和单书删除暂停规则全部保持。拟议新定位见 [技术设计](../../architecture/0.14.1-ebook-formats.md)；现行 OpenAPI/Backend 只实现 TXT/PDF/EPUB，不因本计划自动支持漫画或 Kindle。下方 implemented 只指既有范围。
+
 v1 定位契约与实现为 TXT；PDF/EPUB 使用双端与 Backend 已实现的独立 v2 类型化定位协议，包含格式、定位版本及进度展示语义，并与旧客户端隔离，见 [多格式阅读需求](../multi-format-reading.md)。页面/内容位置不可伪装成 byte offset。密码文档各端分别解锁，可定位后才开始阅读前比较；密码不参与同步。
 
 文件身份为完整文件 SHA-256 + fileSize。按用户确认的 [Decision 0002](../decisions/0002-latest-reading-time-wins.md)，readAtMs 更新的状态优先，即使阅读位置更靠前；TXT offset、PDF 页面/页内锚点、EPUB 正文资源/内容锚点分别是位置真值，不以百分比比较新旧。时间相同沿用现有确定性裁决。

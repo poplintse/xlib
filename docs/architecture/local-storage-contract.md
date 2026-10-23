@@ -1,5 +1,7 @@
 # Mobile Local Storage Contract
 
+0.14.1 的漫画/Kindle 存储与定位是[待实施设计](0.14.1-ebook-formats.md)，不属于本文已实现的 SQLite v3 合同；正式实施后须与双端迁移、机器契约及测试一起更新本文。SQLite/原文件/安全存储边界保持。
+
 状态：P6.1–P6.4 已在当前工作树实现并通过本地自动化验证。本文定义 Android/iOS 共享的数据语义、SQLite 约束和迁移行为；平台实现代码不共享。它不新增 Product Capability，也不修改同步 API、Backend PostgreSQL Schema 或跨设备同步规则。
 
 格式范围：TXT 继续使用原字节 offset；Android/iOS SQLite Schema v3 新增格式和独立的类型化位置、书签表，定义见第 7 节。v1/v2 升级保留 TXT 的 offset、时间、书签、设置和同步状态，不补造阅读时间。PDF 密码仅用于会话内存，搜索及选区仍为临时状态。

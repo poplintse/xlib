@@ -54,6 +54,8 @@ PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动�
 
 ## Planned Capabilities
 
+0.14.1 planned：第一批 CAP-COMIC-READING（CBZ/CBR），第二批 CAP-KINDLE-READING（无 DRM MOBI/AZW/AZW3），同批与 iOS 并行。复用已有书库、书签、偏好和同步；Kindle 追加适用的搜索/复制，漫画不做 OCR。所有新增/修改界面遵循 Android 当前 TXT 阅读器的布局、操作逻辑、菜单/弹窗、按钮样式和主题，验收对应 R014-15。Android agent 负责本端代码、桥接/构建、本地 SQLite 迁移/测试与本端说明，消费并复验由 iOS agent 负责的全部公共契约/Backend/共享夹具，不另改公共文件。详见 [需求与验收](../plans/0.14.1.md)及 [agent 交接](../plans/0.14.1-agent-handoff.md)。新格式尚未实施。
+
 CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，格式阅读实现与跨端定位测试已完成；后续版本验收见 [0.13 记录](../plans/0.13.0-validation.md)。不改变 TXT 的平台交互。
 
 ## Unsupported Capabilities

@@ -90,14 +90,9 @@ export async function buildApp(
 
   await app.register(rateLimit, {
     global: false,
-    errorResponseBuilder: (request) => ({
-      error: {
-        code: "RATE_LIMITED",
-        message: "too many requests",
-        retryable: true,
-        requestId: request.id,
-      },
-    }),
+    // Preserve the plugin's Error/statusCode. Its builder return value is
+    // thrown, not sent: a plain envelope loses 429 in our unified handler.
+    // The handler below owns the public error envelope and Retry-After.
   });
 
   app.addHook("onRequest", async (request, reply) => {

@@ -128,4 +128,33 @@ describe("HTTP contract without a database connection", () => {
     },
   );
 
+  it.each(["v1", "v2"])("preserves HTTP 429 and retry headers for %s deletion limits", async (version) => {
+    const limited = await buildApp(testConfig("postgresql://invalid:invalid@127.0.0.1:1/invalid"));
+    vi.spyOn(AuthService.prototype, "authenticate").mockResolvedValue({} as never);
+    const deletion = vi.spyOn(ProgressService.prototype, "deleteBook").mockResolvedValue();
+    const request = {
+      method: "DELETE" as const,
+      url: `/${version}/progress/${"b".repeat(64)}/1`,
+      headers: { authorization: `Bearer ${"L".repeat(43)}`, "x-device-id": "7ce2a4d2-3fdb-4dce-93e7-8bc67e3f9677" },
+      payload: {},
+    };
+    try {
+      for (let count = 0; count < 10; count++) {
+        expect((await limited.inject(request)).statusCode).toBe(204);
+      }
+      const exceeded = await limited.inject(request);
+      expect(exceeded.statusCode).toBe(429);
+      expect(exceeded.json()).toEqual({ error: {
+        code: "RATE_LIMITED", message: "too many requests", retryable: true,
+        requestId: exceeded.headers["x-request-id"],
+      } });
+      expect(Number(exceeded.headers["retry-after"])).toBeGreaterThan(0);
+      expect(Number(exceeded.headers["retry-after"])).toBeLessThanOrEqual(60);
+      expect(exceeded.headers["cache-control"]).toBe("no-store");
+      expect(deletion).toHaveBeenCalledTimes(10); // Rejected requests never reach the service/database.
+    } finally {
+      await limited.close();
+    }
+  });
+
 });

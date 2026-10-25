@@ -2,7 +2,9 @@
 
 当前开发版本与需求计划更新：2026-10-25；下文 P5–P8 验收证据保留原范围。本文记录当前工作树和已核实发布状态；产品规则以 [docs/product](product/README.md) 为准。
 
-0.14.1 的 CBZ/CBR 与无 DRM MOBI/AZW/AZW3 双端功能、公共核心/契约、SQLite v5、Backend/PG004/005 和非真机回归已完成本轮交付。官方 UnRAR 固定 7.23 正式版支持 RAR4 固实解码，原严格路径校验和 ZIP/RAR5 不变；Kindle 使用同源 MIT 核心，六原包在 Node/JSC/Android 的正文、坐标及实际五阶段接续均有通过证据，见 [Kindle 实施记录](product/plans/0.14.1-kindle-implementation.md)。两项格式能力保留 partial，表示真机性能/压力/样本和整版出口尚未关闭，不表示仍缺宿主或双端接续。需要 iPhone 的验收按 0020 后置。所有公共新增/修改归 iOS agent，全部界面/操作遵循本端 TXT 规范（R014-15）；漫画证据见 [实施记录](product/plans/0.14.1-comic-implementation.md)。本轮不替代 0.13 验收，也不表示已发布或部署。
+最新线上验证：用户确认 Backend 已部署，本轮直接访问已部署 HTTPS 服务，不使用本地服务代替。12个文档样本、身份/TXT仲裁、真实20秒自动同步及3项真实UI均通过；iOS重进设备管理显示撤销历史的问题已修复并线上复验。Backend限流误返回500已在源码修复，90项测试（含18项专用PG17）通过，但按用户要求未部署，线上该项仍失败，不能宣称全绿。修复后iOS单元136通过/12条件跳过、真实UI3/3通过；修复前普通UI基线32通过/18物理性能跳过，最终make check通过。分轮结果与清理限制见[线上验证记录](product/plans/0.14.1-live-backend-validation.md)。
+
+0.14.1 的 CBZ/CBR 与无 DRM MOBI/AZW/AZW3 双端功能、公共核心/契约、SQLite v5、Backend/PG004/005 和非真机回归已完成本轮交付。官方 UnRAR 固定 7.23 正式版支持 RAR4 固实解码，原严格路径校验和 ZIP/RAR5 不变；Kindle 使用同源 MIT 核心，六原包在 Node/JSC/Android 的正文、坐标及实际五阶段接续均有通过证据，见 [Kindle 实施记录](product/plans/0.14.1-kindle-implementation.md)。两项格式能力保留 partial，表示真机性能/压力/样本和整版出口尚未关闭，不表示仍缺宿主或双端接续。需要 iPhone 的验收按 0020 后置。所有公共新增/修改归 iOS agent，全部界面/操作遵循本端 TXT 规范（R014-15）；漫画证据见 [实施记录](product/plans/0.14.1-comic-implementation.md)。本轮不替代 0.13 验收或整版发布；部署与后续修复状态以上述线上验证记录为准。
 
 漫画补齐见实施记录第 16 节：iOS 完整 TXT 流式校验、可取消/容量保护导入、漫画首图封面与 JPEG/手势回归；公共核心修复 UnRAR 未对齐整数访问，通过 1024 例 ASan/UBSan 有界变异回归及 API23 三 ABI 配对链接/开发探针 16 KiB ELF 检查。Android 本端也已进入正式漫画链路，能力状态为 partial，不再写作未接入。上述公共编译/探针不替代最终客户端打包、设备与双端接续。最新 Kindle 单元/UI、共享核心、Backend 和真实 HTTPS/PG17 结果见 Kindle 实施记录；用户已授权分离开发与发布检查，不再用历史清单隐式阻塞普通开发检查，发布校验仍保留。
 
@@ -16,12 +18,12 @@ Kindle 六原包同服务五阶段也已全部通过（Android build115 与 iOS 
 
 | 组件 | 当前源码 | 状态依据 |
 |---|---|---|
-| Android | 0.13.1；build 以源码为准 | [version.properties](../apps/android/version.properties) |
-| iOS | 0.13.0；build 以源码为准 | [Xcode 配置](../apps/ios/XLibReader.xcodeproj/project.pbxproj) |
+| Android | 0.14.1；build 以源码为准 | [version.properties](../apps/android/version.properties) |
+| iOS | 0.14.1；build 以源码为准 | [Xcode 配置](../apps/ios/XLibReader.xcodeproj/project.pbxproj) |
 | Backend | 0.10.0 | [package.json](../services/backend/package.json) |
 | macOS | 无构建目标 | planned，仅项目约束 |
 
-当前源码版本名为 Android 0.13.1 / iOS 0.13.0，没有匹配当前组合的发布清单，版本准备未对齐。普通 `make check` 不再默认绑定历史清单；显式 RELEASE/RELEASE_VERSION、check-alpha、release-check 仍严格检查版本及 build。0.14.1 开发不通过伪造已完成发布清单来绕过检查；源码改号不表示已发布或全部验收通过。既有功能范围见 [0.13.0 计划](product/plans/0.13.0.md)，新格式目标见 0.14.1 计划。0.11.0/0.12.0 草稿保留，0.10.0 仍是 released/tagged 的 SQLite 强制迁移基线；旧 migrator 退役政策不变。TXT API 保持 v1，PDF/EPUB/漫画/Kindle 使用 v2 类型化进度协议；Backend 组件保持 0.10.0，新增漫画/Kindle 实现尚未部署。
+当前工作树两端版本名均为0.14.1（本轮沿用已有版本名），尚无对应发布清单，版本出口未关闭。普通 `make check` 不再默认绑定历史清单；显式 RELEASE/RELEASE_VERSION、check-alpha、release-check 仍严格检查版本及 build。0.14.1 开发不通过伪造已完成发布清单来绕过检查；源码改号不表示已发布或全部验收通过。既有功能范围见 [0.13.0 计划](product/plans/0.13.0.md)，新格式目标见 0.14.1 计划。0.11.0/0.12.0 草稿保留，0.10.0 仍是 released/tagged 的 SQLite 强制迁移基线；旧 migrator 退役政策不变。TXT API 保持 v1，PDF/EPUB/漫画/Kindle 使用 v2 类型化进度协议；Backend 组件保持0.10.0。漫画/Kindle已按用户确认部署并有公开API行为证据；健康接口不暴露部署提交，不能据此声称服务器等于当前工作树。本轮新增限流修复未部署。
 
 ## 当前产品能力与接口
 

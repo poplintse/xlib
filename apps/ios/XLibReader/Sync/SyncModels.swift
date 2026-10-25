@@ -27,6 +27,7 @@ struct SyncDevice: Codable, Equatable, Identifiable, Sendable {
     let deviceId: UUID
     let deviceName: String
     let platform: String
+    var revokedAtMs: Int64? = nil
 
     var id: UUID { deviceId }
 }

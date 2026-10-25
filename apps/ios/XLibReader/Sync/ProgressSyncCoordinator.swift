@@ -382,7 +382,8 @@ final class ProgressSyncCoordinator {
     func loadDevices() async {
         guard credentials != nil else { return }
         do {
-            devices = try await authorized { authorization in try await self.api.listDevices(authorization) }
+            let history = try await authorized { authorization in try await self.api.listDevices(authorization) }
+            devices = history.filter { $0.revokedAtMs == nil }
             lastFailureMessage = nil
         } catch {
             handle(error)

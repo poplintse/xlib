@@ -1,6 +1,6 @@
 # XLib Sync API
 
-0.14.1 的 CBZ/CBR 和 Kindle 定位已扩展到 OpenAPI 和 Backend 源码，未部署。Kindle 的参考正文算法、两端宿主与真实隔离 PostgreSQL 的测试见 [实施记录](product/plans/0.14.1-kindle-implementation.md)；六原包真正 Android↔iOS 五阶段接续已[通过](product/plans/0.14.1-kindle-cross-client-validation.md)，不是以两个 iOS 会话代替双端验证。真机与整版发布验收仍独立保留。
+0.14.1 的 CBZ/CBR 和 Kindle 定位已扩展到 OpenAPI 和 Backend；2026-10-25 用户确认已部署，iOS 已通过真实服务器验证12个文档样本的同步/删除/恢复，见[线上验证](product/plans/0.14.1-live-backend-validation.md)。本轮发现并在源码修复业务限流被包装成500的问题，修复尚未部署，不能声称线上限流已经通过。Kindle 的参考正文算法、两端宿主与真实隔离 PostgreSQL 的测试见 [实施记录](product/plans/0.14.1-kindle-implementation.md)；此前六原包真正 Android↔iOS 五阶段接续已[通过](product/plans/0.14.1-kindle-cross-client-validation.md)，该临时服务记录不冒充线上双端接续。真机与整版发布验收仍独立保留。
 
 [OpenAPI](../contracts/openapi.yaml) 是当前 HTTP 契约；基础路径 `/v1`。业务定义见 [进度同步](product/capabilities/progress-sync.md)、[同步身份](product/capabilities/sync-identity.md) 和 [单书云端删除](product/capabilities/cloud-data-control.md)。
 
@@ -54,7 +54,7 @@ bookHash 必须是小写 64 位十六进制，fileSize 路径参数为无前导�
 - PDF/EPUB locator v1 及旧进度公式保持不变；v2 同时接受下述 CBZ/CBR 和 Kindle 定位。服务端从 locator 派生提示用进度。格式、定位版本或 profile 未知、越界、重复身份及多余字段拒绝；客户端必须额外核对源文件和实际页面/正文结构。
 - 数据使用 PostgreSQL document_progress，与 TXT reading_progress 隔离；旧 GET /v1/progress 不返回 PDF/EPUB。旧 v1 TXT 读写保持兼容。新旧协议共享身份限额 10000 条及身份锁、时间优先和设备 UID 同时间裁决；超前五分钟的时间仍调整为服务端当前时间。
 - 两个版本的单书 DELETE 都按认证身份及 SHA-256+fileSize 删除该文件在协议命名空间中的进度，幂等 204；不删除其他书或本地文件。客户端仍须串行上传/删除，并在删除成功后暂停本次阅读会话的上传。
-- 迁移由数据库 owner 执行，API 使用受限角色。003 保持原样，新增 004_comic_progress.sql 扩展漫画约束并保留旧记录；迁移脚本显式授予应用角色 document_progress 的 DML 权限。尚未部署；跨端和设备验收状态单独记录。
+- 迁移由数据库 owner 执行，API 使用受限角色。003 保持原样，新增 004_comic_progress.sql 扩展漫画约束并保留旧记录；迁移脚本显式授予应用角色 document_progress 的 DML 权限。用户已确认部署，公开 API 的漫画行为已实测；没有访问生产数据库核验迁移记录，跨端和设备验收状态单独记录。
 
 ### 第一批漫画 locator v1
 
@@ -70,4 +70,4 @@ CBZ/CBR 共用严格字段：`format`（cbz/cbr）、`version: 1`、`profile: co
 
 已有状态和候选必须匹配 format/version/profile/textHash/textLength，不匹配先于时间裁决返回 422，整批回滚；不按百分比猜位置。参考规范及源文跨度映射见 [kindle-text-v1](architecture/kindle-text-v1.md)。MOBI6/KF8/混合模式由同源核心选择，不伪装为 EPUB。
 
-迁移由 owner 执行新增 `005_kindle_progress.sql`，保留 003/004、既有行和受限应用角色权限；API 不使用 owner。已完成 004→005 与真实 HTTPS/PG17 回归，不代表已部署。
+迁移由 owner 执行新增 `005_kindle_progress.sql`，保留 003/004、既有行和受限应用角色权限；API 不使用 owner。已完成隔离库 004→005 与 HTTPS/PG17 回归；用户已确认部署，公开 API 的 Kindle 行为已实测，不据此推断生产迁移记录或部署提交。

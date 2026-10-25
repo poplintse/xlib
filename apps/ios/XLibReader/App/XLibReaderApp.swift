@@ -51,9 +51,24 @@ struct XLibReaderApp: App {
                 let defaults = UserDefaults(suiteName: "com.xlib.uitests.\(id.uuidString)")!
                 let database = try LocalDatabase.open(root: root, defaults: defaults)
                 let store = LibraryStore(root: root, database: database)
+                // Live UI runs require a separate explicit opt-in; ordinary UI
+                // fixtures remain offline. Never use the user's library or Keychain.
+                let liveUI = ProcessInfo.processInfo.environment["XLIB_LIVE_BACKEND_OPT_IN"] == "1"
+                if liveUI {
+                    guard let address = ProcessInfo.processInfo.environment["XLIB_LIVE_BACKEND_URL"],
+                          let normalized = SyncServerConfiguration.normalizedAddress(address),
+                          let host = URL(string: normalized)?.host,
+                          !["localhost", "127.0.0.1", "::1"].contains(host) else {
+                        throw SyncAPIError.notConfigured
+                    }
+                    try database.setSyncString(normalized, for: SyncServerConfiguration.storageKey)
+                }
+                let testCredentials = UITestCredentialMemory()
                 let sync = ProgressSyncCoordinator(
-                    api: Self.fixtureAPI,
-                    vault: SyncCredentialVault(load: { nil }, save: { _ in }, clear: {}),
+                    api: liveUI ? nil : Self.fixtureAPI,
+                    vault: liveUI
+                        ? SyncCredentialVault(load: { await testCredentials.load() }, save: { await testCredentials.save($0) }, clear: { await testCredentials.clear() })
+                        : SyncCredentialVault(load: { nil }, save: { _ in }, clear: {}),
                     stateStore: SyncStateStore(database: database),
                     connectivity: SyncConnectivityMonitor(started: false),
                     database: database
@@ -174,8 +189,16 @@ struct XLibReaderApp: App {
 }
 
 #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE
+private actor UITestCredentialMemory {
+    private var credentials: SyncCredentials?
+    func load() -> SyncCredentials? { credentials }
+    func save(_ value: SyncCredentials) { credentials = value }
+    func clear() { credentials = nil }
+}
+
 private extension XLibReaderApp {
-    // In-memory responses only: UI tests never contact a live server or Keychain.
+    // Default UI fixtures use in-memory responses. Explicit live opt-in uses
+    // normal HTTPS with a separate in-memory vault, never the user's Keychain.
     static var fixtureAPI: SyncAPIClient {
         SyncAPIClient(
             isConfigured: true,

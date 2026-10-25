@@ -8,6 +8,8 @@
 
 - [0.14.1 Android Kindle 接入](docs/0.14.1-kindle-delivery.md)：同源 MOBI6/KF8 解析、正文与图片、目录、搜索复制、书签、v5 持久化及同步；验收结果和边界在记录中区分。
 
+- [0.14.1 全流程与服务器测试](docs/0.14.1-server-full-flow-test.md)：Android 全格式流程、真实书架手势及直连已部署 Backend 的注册/同步/删除/设备撤销。
+
 - [Kindle 接入准备历史](docs/0.14.1-kindle-preparation.md)：保留 build109 的容器检查、导入清理和取消证据，当前状态以上方接入记录为准。
 
 - [0.14.1 Android 独立实施记录](docs/0.14.1-independent-implementation.md)：保留早期 CBZ 预览与沉浸阅读调整的历史证据，当前正式漫画状态以上方记录为准。

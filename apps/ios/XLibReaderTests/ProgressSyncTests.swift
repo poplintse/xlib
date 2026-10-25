@@ -417,6 +417,28 @@ final class ProgressSyncTests: XCTestCase {
         XCTAssertEqual(deletedDeviceIDs, [remoteDevice.deviceId])
     }
 
+    @MainActor
+    func testDeviceReloadKeepsRevokedHistoryOutOfActiveDeviceList() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanup() }
+        let history = """
+        {"deviceId":"7ce2a4d2-3fdb-4dce-93e7-8bc67e3f9677","deviceName":"Removed iPad","platform":"ios","revokedAtMs":1700000000000}
+        """
+        let revoked = try JSONDecoder().decode(SyncDevice.self, from: Data(history.utf8))
+        XCTAssertEqual(revoked.revokedAtMs, 1_700_000_000_000)
+        let active = SyncDevice(deviceId: UUID(), deviceName: "Active iPad", platform: "ios")
+        let spy = SyncAPISpy(pullItems: [], devices: [fixture.credentials.device, revoked, active])
+        let coordinator = makeCoordinator(fixture: fixture, api: await spy.client())
+        await coordinator.start()
+        for _ in 0..<2 {
+            await coordinator.loadDevices()
+            XCTAssertEqual(Set(coordinator.devices.map(\.deviceId)), [fixture.credentials.device.deviceId, active.deviceId])
+        }
+        // Progress/device snapshots without this optional list metadata still decode.
+        let old = try JSONDecoder().decode(SyncDevice.self, from: Data("{\"deviceId\":\"7ce2a4d2-3fdb-4dce-93e7-8bc67e3f9677\",\"deviceName\":\"Reader\",\"platform\":\"ios\"}".utf8))
+        XCTAssertNil(old.revokedAtMs)
+    }
+
     func testServerAddressDefaultsToXUnitAndNormalizesSavedValue() {
         XCTAssertEqual(
             SyncServerConfiguration.resolvedAddress(environment: [:]),

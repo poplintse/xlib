@@ -2,7 +2,7 @@ SHELL := /bin/sh
 
 .PHONY: help bootstrap check check-alpha check-sensitive-data check-legacy-cleanup-plan check-migrator-retirement \
 	prepare-p8-performance test-p8-ios-device check-p8-performance-record \
-	test-backend test-backend-postgres test-apple-shared test-kindle-core test-kindle-ios-interop test-kindle-cross-client-interop test-ios test-comic-ios-interop test-comic-cross-client-interop test-comic-native-security test-comic-native-android \
+	test-backend test-backend-postgres test-apple-shared test-kindle-core test-kindle-ios-interop test-kindle-cross-client-interop test-ios test-ios-live-backend test-comic-ios-interop test-comic-cross-client-interop test-comic-native-security test-comic-native-android \
 	build-android-debug build-android-release \
 	build-ios-debug build-ios-release \
 	build-macos-debug build-macos-release \
@@ -30,6 +30,7 @@ help:
 		'make test-kindle-ios-interop Test Kindle iOS sync with disposable HTTPS/PostgreSQL 17' \
 		'make test-kindle-cross-client-interop Run installed Android/iOS staged Kindle handoff' \
 		'make test-ios              Test iOS on XLib Test iPhone (optional IOS_TEST_ARGS / XLIB_IOS_TEST_DESTINATION)' \
+		'make test-ios-live-backend  Opt-in deployed HTTPS functional tests (XLIB_LIVE_BACKEND_URL / XLIB_LIVE_BACKEND_OPT_IN=1)' \
 		'make test-comic-ios-interop  Test iOS comic sync with disposable local HTTPS/PostgreSQL 17' \
 		'make test-comic-cross-client-interop  Run installed Android and iOS staged comic handoff' \
 		'make test-comic-native-security  Run bounded native ASan/UBSan archive mutation regression' \
@@ -82,6 +83,9 @@ test-apple-shared:
 
 test-ios:
 	sh scripts/test-ios.sh $(IOS_TEST_ARGS)
+
+test-ios-live-backend:
+	sh scripts/test-ios-live-backend.sh
 
 test-comic-ios-interop: test-backend
 	sh scripts/start-document-interop-test.sh $(MAKE) test-ios IOS_TEST_ARGS=-only-testing:XLibReaderTests/DocumentInteropTests/testComicHTTPSRoundTripManifestConflictAndSessionDeletion

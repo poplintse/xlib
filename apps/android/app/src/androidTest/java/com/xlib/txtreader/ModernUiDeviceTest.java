@@ -67,5 +67,28 @@ public class ModernUiDeviceTest {
         assertNotNull(top[0]);invoke("showReaderMenus",new Class<?>[]{});screenshot("modern-txt-toolbar.png");
         instrument.runOnMainSync(()->assertIcons(top[0]));
     }
+    @Test public void realImportDuplicateSwipeEditAndLongPressDeleteCompleteLibraryFlow()throws Exception{
+        launch();File input=new File(context.getCacheDir(),"书架流程.txt");try(FileOutputStream out=new FileOutputStream(input)){out.write("独立书架流程：导入、去重、改名和删除。\n".repeat(200).getBytes(StandardCharsets.UTF_8));}
+        try{
+            invoke("addBooksFromUris",new Class<?>[]{java.util.List.class},java.util.Collections.singletonList(android.net.Uri.fromFile(input)));
+            waitLibrary(2);Book imported=null;for(Book b:libraryBooks())if(b.id!=book.id)imported=b;assertNotNull(imported);final Book selected=imported;
+            byte[] original=java.nio.file.Files.readAllBytes(input.toPath());File copy=new File(imported.path);assertArrayEquals(original,java.nio.file.Files.readAllBytes(copy.toPath()));
+            invoke("addBooksFromUris",new Class<?>[]{java.util.List.class},java.util.Collections.singletonList(android.net.Uri.fromFile(input)));waitLibrary(2);assertEquals(2,libraryBooks().size());
+            View row=bookRow("书架流程.txt");gesture(row,false);Thread.sleep(400);assertTrue("Left swipe must remain open",row.getTranslationX()<=-UiKit.dp(context,120));Thread.sleep(450);assertTrue(row.getTranslationX()<=-UiKit.dp(context,120));
+            click("编辑书籍信息");setAccessibleText("书名","书架改名");setAccessibleText("作者","流程作者");click("保存");
+            long end=SystemClock.uptimeMillis()+8000;while(!"书架改名".equals(selected.title)&&SystemClock.uptimeMillis()<end){instrument.waitForIdleSync();Thread.sleep(50);}assertEquals("书架改名",selected.title);assertEquals("流程作者",selected.author);Thread.sleep(400);
+            row=bookRow("书架改名");gesture(row,true);click("删除书籍");click("取消");assertEquals(2,libraryBooks().size());assertTrue(copy.isFile());
+            try(LocalDatabase db=LocalDatabase.open(context,context.getSharedPreferences("xlib_reader",0))){assertTrue(db.addBookmark(imported.id,10));}
+            click("删除书籍");click("删除");waitLibrary(1);assertFalse(copy.exists());assertArrayEquals(original,java.nio.file.Files.readAllBytes(input.toPath()));
+            try(LocalDatabase db=LocalDatabase.open(context,context.getSharedPreferences("xlib_reader",0))){assertEquals(1,db.loadBooks().size());assertTrue(db.loadBookmarks(imported.id).isEmpty());}
+        }finally{input.delete();}
+    }
+    @SuppressWarnings("unchecked") private java.util.List<Book> libraryBooks()throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("books");f.setAccessible(true);return (java.util.List<Book>)f.get(activity);}
+    private void waitLibrary(int count)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("imports");f.setAccessible(true);long end=SystemClock.uptimeMillis()+15000;while(SystemClock.uptimeMillis()<end){instrument.waitForIdleSync();if(libraryBooks().size()==count&&((BookImportController<?>)f.get(activity)).pending().isEmpty())return;Thread.sleep(50);}fail("Library import/delete did not finish");}
+    private View textView(View view,String text){if(view instanceof android.widget.TextView&&text.contentEquals(((android.widget.TextView)view).getText()))return view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){View hit=textView(((ViewGroup)view).getChildAt(i),text);if(hit!=null)return hit;}return null;}
+    private View bookRow(String title)throws Exception{View[] row={null};long end=SystemClock.uptimeMillis()+8000;while(row[0]==null&&SystemClock.uptimeMillis()<end){instrument.runOnMainSync(()->{View label=textView(activity.getWindow().getDecorView(),title);if(label!=null)row[0]=(View)label.getParent().getParent();});Thread.sleep(50);}assertNotNull(title,row[0]);return row[0];}
+    private void setAccessibleText(String label,String value)throws Exception{long end=SystemClock.uptimeMillis()+8000;while(SystemClock.uptimeMillis()<end){AccessibilityNodeInfo input=find(instrument.getUiAutomation().getRootInActiveWindow(),label);if(input!=null){android.os.Bundle args=new android.os.Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);if(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return;}Thread.sleep(50);}fail("Missing input: "+label);}
+    private void gesture(View row,boolean longPress)throws Exception{int[] origin=new int[2];instrument.runOnMainSync(()->row.getLocationOnScreen(origin));float x=origin[0]+row.getWidth()*.75f,y=origin[1]+row.getHeight()*.5f;long down=SystemClock.uptimeMillis();pointer(down,0,x,y);if(longPress)Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout()+150);else for(int i=1;i<=16;i++){Thread.sleep(16);pointer(down,2,x-UiKit.dp(context,160)*i/16f,y+UiKit.dp(context,2)*i/16f);}pointer(down,1,longPress?x:x-UiKit.dp(context,160),y);instrument.waitForIdleSync();}
+    private void pointer(long down,int action,float x,float y){android.view.MotionEvent event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);instrument.sendPointerSync(event);event.recycle();}
     private void assertIcons(View view){if(view instanceof ImageButton&&view.getVisibility()==View.VISIBLE){assertTrue(view.getWidth()>=UiKit.dp(context,48));assertTrue(view.getHeight()>=UiKit.dp(context,48));assertNotNull(view.getContentDescription());View parent=(View)view.getParent();assertTrue(view.getLeft()>=0&&view.getRight()<=parent.getWidth());}if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)assertIcons(((ViewGroup)view).getChildAt(i));}
 }

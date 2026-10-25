@@ -454,7 +454,7 @@ private struct ReaderAlertsModifier: ViewModifier {
     }
 }
 
-private struct ReaderProgressLabel: View {
+struct ReaderProgressLabel: View {
     let progress: Double
     let theme: AppTheme
 
@@ -465,7 +465,7 @@ private struct ReaderProgressLabel: View {
     }
 }
 
-private struct ReaderProgressSelectionPanel: View {
+struct ReaderProgressSelectionPanel: View {
     let theme: AppTheme
     let onGo: (Double) -> Void
     @State private var selection: ReaderProgressSelection

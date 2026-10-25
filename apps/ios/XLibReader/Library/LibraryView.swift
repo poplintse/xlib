@@ -29,10 +29,11 @@ struct LibraryView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Book.self) { book in
                 if book.format == "txt" { ReaderView(book: book, store: store, settings: settings) }
+                else if ["cbz", "cbr", "kindle"].contains(book.format) { ComicReaderView(book: book, store: store, settings: settings) }
                 else { DocumentReaderView(book: book, store: store, settings: settings) }
             }
             .onChange(of: path) { _, path in if path.isEmpty { Task { await model.load() } } }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .pdf, .epub], allowsMultipleSelection: false) { result in
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
                 if case let .success(urls) = result, let url = urls.first { Task { await model.importBook(from: url) } }
                 if case let .failure(error) = result { model.errorMessage = error.localizedDescription }
             }
@@ -71,6 +72,20 @@ struct LibraryView: View {
             .alert("操作未完成", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
                 Button("好") { model.errorMessage = nil }
             } message: { Text(model.errorMessage ?? "未知错误") }
+            .overlay {
+                if model.isImporting {
+                    ZStack {
+                        theme.background.opacity(0.75).ignoresSafeArea()
+                        VStack(spacing: 16) {
+                            ProgressView("正在验证并导入书籍…").tint(theme.accent)
+                                .accessibilityIdentifier("library.importProgress")
+                            Button("取消导入") { model.cancelImport() }
+                                .accessibilityIdentifier("library.cancelImport")
+                        }
+                        .padding(24).background(theme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    }
+                }
+            }
         }
     }
 
@@ -122,13 +137,13 @@ struct LibraryView: View {
     @ViewBuilder private func bookListRow(_ book: Book) -> some View {
         if managing {
             Button { toggleSelection(for: book.id) } label: {
-                BookRow(book: book, theme: theme, selected: selection.contains(book.id))
+                BookRow(book: book, store: store, theme: theme, selected: selection.contains(book.id))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("library.book.\(book.id.uuidString)")
         } else {
             Button { path.append(book) } label: {
-                BookRow(book: book, theme: theme, selected: nil)
+                BookRow(book: book, store: store, theme: theme, selected: nil)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("library.book.\(book.id.uuidString)")
@@ -258,7 +273,7 @@ private struct EmptyLibraryCard: View {
             Text("书籍").font(.system(size: 18, weight: .bold)).foregroundStyle(theme.accent)
                 .frame(width: 72, height: 72).background(theme.accentContainer, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             Text("书架还是空的").font(.system(size: 21, weight: .bold)).foregroundStyle(theme.text).padding(.top, 24)
-            Text("从“文件”App 选择 TXT、PDF 或 EPUB，书籍会安全地保存在本机。")
+            Text("从“文件”App 选择 TXT、PDF、EPUB、CBZ/CBR 或无 DRM 的 MOBI/AZW/AZW3，书籍会安全地保存在本机。")
                 .font(.system(size: 15)).foregroundStyle(theme.secondaryText).multilineTextAlignment(.center).padding(.top, 10).padding(.bottom, 24)
             Button("导入第一本书", action: importAction).buttonStyle(XLPrimaryButtonStyle(theme: theme)).frame(width: 168)
         }
@@ -271,16 +286,26 @@ private struct EmptyLibraryCard: View {
 
 private struct BookRow: View {
     let book: Book
+    let store: LibraryStore
     let theme: AppTheme
     let selected: Bool?
+    @State private var cover: CGImage?
     var body: some View {
         HStack(spacing: 12) {
             if let selected {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title2).foregroundStyle(selected ? theme.accent : theme.secondaryText).frame(width: 30)
             }
-            Text(book.format.uppercased()).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent)
-                .frame(width: 58, height: 82).background(theme.accentContainer, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Group {
+                if let cover {
+                    Image(decorative: cover, scale: 1).resizable().scaledToFill()
+                } else {
+                    Text(book.format.uppercased()).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent)
+                }
+            }
+            .frame(width: 58, height: 82)
+            .background(theme.accentContainer)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 0) {
                 Text(book.title).font(.system(size: 18, weight: .bold)).foregroundStyle(theme.text).lineLimit(1)
                 Text(book.displayAuthor).font(.system(size: 13)).foregroundStyle(theme.secondaryText).lineLimit(1).padding(.top, 5)
@@ -292,6 +317,17 @@ private struct BookRow: View {
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(theme == .dark ? 0.24 : 0.07), radius: 2, y: 1)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .task(id: book.relativePath) {
+            guard ["cbz", "cbr", "kindle"].contains(book.format) else { return }
+            do {
+                let url = await store.url(for: book)
+                let bitmap = try await ComicCoverCache.shared.cover(url: url,kindle:book.format == "kindle")
+                try Task.checkCancellation()
+                cover = bitmap.image
+            } catch {
+                if !Task.isCancelled { cover = nil }
+            }
+        }
     }
 
     private var relativeTime: String {

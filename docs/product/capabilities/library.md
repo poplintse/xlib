@@ -14,13 +14,13 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-0.14.1 planned 扩展：支持子集内的 CBZ/CBR、无 DRM MOBI/AZW/AZW3 原文件导入及混合书库，见 [需求分析](../plans/0.14.1.md)。原文件保留、失败不发布半本书、删除本地不等于删除云端的规则保持。下方实现状态指当前支持格式，不表示这些新格式已实现。
+0.14.1 扩展：支持子集内的 CBZ/CBR、无 DRM MOBI/AZW/AZW3 原文件导入及混合书库，见 [需求分析](../plans/0.14.1.md)。原文件保留、失败不发布半本书、删除本地不等于删除云端的规则保持。两端已实现漫画和 Kindle 原包识别/验证后原子入库，六 Kindle 原包同源输出与实际双端接续已通过；设备/复杂样本和整版验收仍独立保留，证据见 [实施记录](../plans/0.14.1-kindle-implementation.md)。
 
 书库是本地数据；删除本地书籍不等于删除云端进度。重复导入的合并策略尚未统一。
 
 ## Data
 
-书籍标识、格式、书名、来源文件名、作者、文件大小、按格式定义的阅读位置与最后阅读时间；编码适用于 TXT，不强制套用到所有格式。双端 SQLite v3 已包含新格式及类型化位置，旧 TXT 数据与字节语义由迁移保留，见 [本地存储 Contract](../../architecture/local-storage-contract.md)。
+书籍标识、格式、书名、来源文件名、作者、文件大小、按格式定义的阅读位置与最后阅读时间；编码适用于 TXT，不强制套用到所有格式。双端 SQLite 当前为 v5：v3 引入 PDF/EPUB 类型化位置，v4/v5 分别扩展漫画/Kindle；旧 TXT 数据与字节语义由迁移保留，见 [本地存储 Contract](../../architecture/local-storage-contract.md)。
 
 ## API / Contract
 

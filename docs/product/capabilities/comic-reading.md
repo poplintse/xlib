@@ -26,7 +26,7 @@ Introduced From: 用户明确要求 0.14.1 第一批支持 CBZ / CBR。
 
 ## API / Contract
 
-本地阅读不需要服务。现行机器契约尚不接受漫画定位；0.14.1 的拟议扩展见 [技术设计](../../architecture/0.14.1-ebook-formats.md)，实施时须协同更新 OpenAPI、Backend、双端和测试。不能将漫画位置伪装成 PDF 或 TXT。同步继续只传本书进度，遵循 CAP-PROGRESS-SYNC。
+本地阅读不需要服务。现行开发中的 OpenAPI / Backend v2 已接受 comic-order-v1 漫画定位，使用原始文件身份和独立清单/页面哈希；PostgreSQL 004、真实数据库及四原包 Android↔iOS 模拟器五阶段接续已有证据，尚未部署或完成含物理设备预算的完整联合出口。见 [实施记录](../plans/0.14.1-comic-implementation.md)及[跨端证据](../plans/0.14.1-comic-cross-client-validation.md)。不能将漫画位置伪装成 PDF 或 TXT。同步继续只传本书进度，遵循 CAP-PROGRESS-SYNC。
 
 ## Edge Cases
 
@@ -36,9 +36,9 @@ Introduced From: 用户明确要求 0.14.1 第一批支持 CBZ / CBR。
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | planned | 0.14.1 第一批，与 iOS 并行；消费共同契约 |
-| iOS | planned | 0.14.1 第一批，与 Android 并行；同时负责公共部分 |
-| Backend | unsupported | 不解包或渲染漫画；拟议进度支持归 CAP-PROGRESS-SYNC |
+| Android | partial | 已接入正式漫画导入/阅读/书签/恢复及共同 v2 契约，依据[本端记录](../../../apps/android/docs/0.14.1-comic-delivery.md)；真机预算与双端联合出口未完成 |
+| iOS | partial | 0.14.1 第一批已接入导入/原生阅读/书签/恢复及共享定位；RAR 方法覆盖、真机与联合验收仍待完成，见实施记录 |
+| Backend | unsupported | 不解包或渲染漫画；已实现的漫画进度支持归 CAP-PROGRESS-SYNC |
 
 其他客户端未评估，见矩阵。
 

@@ -52,9 +52,9 @@ PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动�
 
 书架手势和长按确认的测试源码为 `BookRowGesturesTest`、`BookLongPressDeleteTest`；进度反馈/拖动及明暗对比为 `ReaderProgressControlTest`；持续拖动扩选为 `ReaderLongPressDragTest`、`ReaderTextSelectionTest`。这些测试不等同新增真机验收。本轮审查覆盖 `17276cd`、`610ec0d`、`8bab636`；构建号策略属 F，不新增产品能力。iOS 后续范围及已有复制实现见 [iOS 交互需求](ios-interaction-requirements.md)。
 
-## Planned Capabilities
+## 0.14.1 新增能力与验收状态
 
-0.14.1 planned：第一批 CAP-COMIC-READING（CBZ/CBR），第二批 CAP-KINDLE-READING（无 DRM MOBI/AZW/AZW3），同批与 iOS 并行。复用已有书库、书签、偏好和同步；Kindle 追加适用的搜索/复制，漫画不做 OCR。所有新增/修改界面遵循 Android 当前 TXT 阅读器的布局、操作逻辑、菜单/弹窗、按钮样式和主题，验收对应 R014-15。Android agent 负责本端代码、桥接/构建、本地 SQLite 迁移/测试与本端说明，消费并复验由 iOS agent 负责的全部公共契约/Backend/共享夹具，不另改公共文件。详见 [需求与验收](../plans/0.14.1.md)及 [agent 交接](../plans/0.14.1-agent-handoff.md)。新格式尚未实施。
+0.14.1 的 CAP-COMIC-READING（CBZ/CBR）与 CAP-KINDLE-READING（无 DRM MOBI/AZW/AZW3）已接入正式链路，复用书库、书签、偏好和同步；Kindle 支持适用的搜索/复制，漫画不做 OCR。Android owner 已交付同源 Kindle 宿主、六原包向量、SQLite v5、293项单元、lint 与模拟器流程，见[本端记录](../../../apps/android/docs/0.14.1-kindle-delivery.md)；六原包真正双端五阶段接续已[通过](../plans/0.14.1-kindle-cross-client-validation.md)。格式能力保留 partial，真机性能/压力/样本及整版出口待验，不再表示尚未实施。新增界面遵循 Android TXT 阅读器的布局、操作逻辑、菜单/弹窗、按钮样式和主题（R014-15）。Android agent 负责本端代码、桥接/构建、迁移/测试与说明，消费并复验 iOS agent 负责的公共契约/Backend/共享夹具。详见 [需求与验收](../plans/0.14.1.md)及 [agent 交接](../plans/0.14.1-agent-handoff.md)。
 
 CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，格式阅读实现与跨端定位测试已完成；后续版本验收见 [0.13 记录](../plans/0.13.0-validation.md)。不改变 TXT 的平台交互。
 

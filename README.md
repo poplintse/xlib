@@ -23,13 +23,13 @@ xlib/
 
 | 组件 | 状态 | 版本 |
 | --- | --- | --- |
-| Android | active | `0.11.0` / build `69` |
-| iOS | active | `0.11.0` / build `45` |
+| Android | active | `0.13.1`；build 以源码为准 |
+| iOS | active | `0.13.0`；build 以源码为准 |
 | Backend | active | `0.10.0` |
 | macOS | planned | — |
-| API contract | active | `v1` |
+| API contract | active | TXT `v1` / 文档 `v2` |
 
-当前源码对应 `releases/0.11.0.yaml`，清单状态为 draft；0.10.0 是已发布的 SQLite 迁移基线。旧清单是历史发布记录，不作为当前能力需求。
+当前开发状态见 [CURRENT](docs/CURRENT.md)，0.14.1 是需求目标，不表示已发布。现有清单未匹配当前组件组合；0.10.0 是已发布的 SQLite 迁移基线。旧清单是历史发布记录，不作为当前能力需求。
 
 ## 快速开始
 
@@ -51,9 +51,9 @@ make check-alpha
 make release-check RELEASE=0.11.0
 ```
 
-所有构建使用已准备的组件版本，不自动递增或重写版本文件。`VERSION` 只校验与源码版本一致；不同则拒绝构建。版本变化必须经过明确的发布准备。`make prepare-release` 只校验，不分配版本。
+根构建入口默认保持组件版本名；Android versionCode / iOS CURRENT_PROJECT_VERSION 每次客户端构建递增。只有显式提供 `VERSION` 才更新组件版本名；不由此自动创建发布清单、提交或发布。
 
-`make check`、`make check-alpha` 与 `make release-check` 默认检查 0.11.0，可用 `RELEASE=<版本>` 指定其他清单。直接运行脚本可设置 `RELEASE_VERSION`；`release-check.sh` 的显式参数优先。旧清单须配合对应源码检验，在当前源码上失败不表示应改写历史记录。缺少清单或版本不一致均会失败，不跳过检查。
+`make check` 默认执行开发检查（敏感数据、契约/夹具、迁移政策、发布检查回归、Backend、Kindle 核心、AppleShared、Android 单元/lint、iOS 构建），不隐式选用历史发布清单。显式 `RELEASE=<版本>` 或 `RELEASE_VERSION` 会在构建前严格校验该清单，包括 build 号；缺失或不匹配即失败。`make check-alpha` 与 `make release-check` 仍默认选择 0.12.0，正式验收应明确指定真实匹配的 `RELEASE`，不能通过改写历史记录绕过。直接运行 `release-check.sh` 时显式参数优先于环境。UI/真实 PostgreSQL 等专用回归还应使用对应测试入口，开发检查不代替全部验收。
 
 ## 环境与安全
 

@@ -23,23 +23,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /** Bounded offline EPUB 2/3 reflow subset. Resources remain in the original ZIP. */
-final class EpubDocument implements AutoCloseable {
+final class EpubDocument extends ReflowDocument {
     static final int MAX_ENTRY = 16 * 1024 * 1024;
     private final ZipFile zip;
     private final Map<String, String> entities = new HashMap<>();
-    final List<Chapter> chapters = new ArrayList<>();
-    final List<Toc> toc = new ArrayList<>();
-    static final class Chapter {
-        final String resource, html, text;
-        final Map<String, Integer> anchors;
-        Chapter(String resource, String html, String text, Map<String, Integer> anchors) {
-            this.resource = resource; this.html = html; this.text = text; this.anchors = anchors;
-        }
-    }
-    static final class Toc {
-        final String title; final int chapter, offset;
-        Toc(String title, int chapter, int offset) { this.title = title; this.chapter = chapter; this.offset = offset; }
-    }
     EpubDocument(Context context, File file) throws Exception {
         if (file.length() > PdfDocument.MAX_FILE_BYTES) throw new IOException("EPUB 超过 256 MiB");
         zip = new ZipFile(file);

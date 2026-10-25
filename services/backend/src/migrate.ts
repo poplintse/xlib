@@ -57,7 +57,7 @@ async function main(): Promise<void> {
       await client.query(`grant usage on schema public to ${role}`);
       await client.query(`
         grant select, insert, update, delete on
-          users, devices, reading_progress
+          users, devices, reading_progress, document_progress
         to ${role}
       `);
       await client.query(`grant usage, select on all sequences in schema public to ${role}`);

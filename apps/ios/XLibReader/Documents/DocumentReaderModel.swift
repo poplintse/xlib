@@ -6,6 +6,8 @@ import PDFKit
 private struct OpenedDocument: @unchecked Sendable {
     let pdf: PDFDocument?
     let epub: EPUBDocument?
+    let comic: ComicDocument?
+    var kindle: KindleDocument? = nil
 }
 
 @MainActor @Observable
@@ -20,11 +22,16 @@ final class DocumentReaderModel {
     let sync: ProgressSyncCoordinator
     private(set) var pdf: PDFDocument?
     private(set) var epub: EPUBDocument?
+    private(set) var kindle: KindleDocument?
+    private(set) var reflowDocument: ReflowDocument?
+    private(set) var comic: ComicDocument?
     private(set) var formal: DocumentLocator?
     private(set) var current: DocumentLocator?
     private(set) var readAt: Date
     private(set) var command: Command?
+    private var renderedCommandID: UUID?
     private(set) var loading = true
+    private(set) var rendering = false
     private(set) var openFailure: String?
     private(set) var preparingSync = false
     private(set) var ready = false
@@ -61,6 +68,7 @@ final class DocumentReaderModel {
     private var searchQuery: String?
     private var closed = false
     private var openGeneration = UUID()
+    private var openingTask: Task<OpenedDocument, Error>?
     private var pendingNavigation: (locator: DocumentLocator, readAt: Date, completion: (@MainActor () -> Void)?)?
 
     init(book: Book, store: LibraryStore, sync: ProgressSyncCoordinator, cropState: PDFCropState = PDFCropState()) {
@@ -70,24 +78,34 @@ final class DocumentReaderModel {
     func open() async {
         guard !closed else { return }
         let request = UUID(); openGeneration = request
+        openingTask?.cancel()
         generation = UUID(); navigationGeneration = UUID(); pendingNavigation = nil
         cancelSearch(); timer?.cancel(); timer = nil; remote = nil; temporary = false; selection = ""
-        loading = true; ready = false; command = nil; openFailure = nil; error = nil
+        loading = true; ready = false; command = nil; renderedCommandID = nil; openFailure = nil; error = nil
         originalPDFBoxes.removeAll()
         do {
             let url = await store.url(for: book)
             let format = book.format
-            let opened = try await Task.detached(priority: .userInitiated) {
+            let opening = Task.detached(priority: .userInitiated) {
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 256 * 1024 * 1024 else { throw DocumentError.unsupported("文档超过 256 MiB") }
+                let isComic = ["cbz", "cbr"].contains(format)
+                guard size <= (isComic || format == "kindle" ? 1024 : 256) * 1024 * 1024 else { throw DocumentError.unsupported("文档超过支持的大小限制") }
                 if format == "pdf" {
                     guard let document = PDFDocument(url: url) else { throw DocumentError.unsupported("PDF 无法打开") }
-                    return OpenedDocument(pdf: document, epub: nil)
+                    return OpenedDocument(pdf: document, epub: nil, comic: nil)
                 }
-                return OpenedDocument(pdf: nil, epub: try EPUBDocument(url: url))
-            }.value
+                if format == "epub" { return OpenedDocument(pdf: nil, epub: try EPUBDocument(url: url), comic: nil) }
+                if format == "kindle" { return OpenedDocument(pdf: nil, epub: nil, comic: nil, kindle: try KindleDocument(url: url)) }
+                if isComic { return OpenedDocument(pdf: nil, epub: nil, comic: try ComicDocument(url: url)) }
+                throw DocumentError.unsupported("此文档格式暂不支持")
+            }
+            openingTask = opening
+            let opened = try await withTaskCancellationHandler { try await opening.value } onCancel: { opening.cancel() }
             guard !closed, request == openGeneration, !Task.isCancelled else { return }
-            pdf = opened.pdf; epub = opened.epub
+            openingTask = nil
+            pdf = opened.pdf; epub = opened.epub; comic = opened.comic
+            kindle = opened.kindle
+            reflowDocument = opened.epub.map(ReflowDocument.init) ?? opened.kindle.map(ReflowDocument.init)
             if pdf?.isLocked == true { needsPassword = true; loading = false; return }
             try await prepare()
         } catch {
@@ -110,7 +128,8 @@ final class DocumentReaderModel {
             guard saved.hash == key?.bookHash, valid(saved.locator) else { throw DocumentError.invalidPosition }
             formal = saved.locator; readAt = saved.readAt
         } else {
-            formal = pdf.map { .pdf(page:0,pageCount:$0.pageCount,y:0) } ?? epub?.locator(chapter:0,offset:0)
+            formal = pdf.map { .pdf(page:0,pageCount:$0.pageCount,y:0) } ?? reflowDocument?.locator(chapter:0,offset:0)
+            if let comic { formal = try comic.manifest.locator(format: comic.format, page: 0) }
             readAt = Date(timeIntervalSince1970:0)
         }
         current = formal
@@ -124,11 +143,15 @@ final class DocumentReaderModel {
         switch locator {
         case .pdf(_, let n, _): return pdf?.isLocked == false && pdf?.pageCount == n
         case .epub: return epub?.valid(locator) == true
+        case .kindle: return kindle?.valid(locator) == true
+        case .comic: return comic?.manifest.valid(locator, format: book.format) == true
         }
     }
     var canNavigate: Bool { ready && !preparingSync && remote == nil && !loading && openFailure == nil }
-    var count: Int { pdf?.pageCount ?? epub?.chapters.count ?? 0 }
+    var count: Int { pdf?.pageCount ?? reflowDocument?.chapters.count ?? comic?.manifest.pages.count ?? 0 }
+    var currentUnit: Int { current.flatMap { reflowDocument?.chapterIndex(for: $0) ?? $0.unit } ?? 0 }
     var textNotice: String? {
+        if comic != nil { return "图片漫画暂不支持正文搜索/复制" }
         guard let pdf, let position = current else { return nil }
         if !pdf.allowsCopying { return "此 PDF 不允许提取文本，仍可阅读、书签和同步" }
         if (pdf.page(at: position.unit)?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return "本页没有可提取文本，仍可阅读、书签和同步；不执行 OCR" }
@@ -136,11 +159,14 @@ final class DocumentReaderModel {
     }
     func rendererCompleted(_ id: UUID, success: Bool) {
         guard command?.id == id, !closed else { return }
+        rendering = false
         if !success {
+            renderedCommandID = nil
             pendingNavigation = nil; remote = nil; preparingSync = false; current = formal
             ready = false; openFailure = "正文位置无法映射，原阅读进度已保留"
             return
         }
+        renderedCommandID = id
         let wasReady = ready; ready = true
         if let pending = pendingNavigation {
             pendingNavigation = nil
@@ -156,6 +182,10 @@ final class DocumentReaderModel {
                 } catch { self.error = error.localizedDescription }
             }
         } else if !wasReady, active { startTimer(); Task { await compare() } }
+    }
+    func rendererStarted(_ id: UUID) {
+        guard command?.id == id, !closed else { return }
+        rendering = true
     }
     func navigate(_ locator: DocumentLocator, preview: Bool = false, highlight: NSRange? = nil, remoteTime: Date? = nil, completion: (@MainActor () -> Void)? = nil) {
         guard ready, active, valid(locator), remoteTime != nil || canNavigate else { return }
@@ -173,7 +203,7 @@ final class DocumentReaderModel {
         current = locator; command = Command(locator:locator,highlight:highlight)
     }
     func userScrolled(_ locator: DocumentLocator) {
-        guard canNavigate, active, valid(locator), selection.isEmpty else { return }
+        guard canNavigate, !rendering, renderedCommandID == command?.id, active, valid(locator), selection.isEmpty else { return }
         current = locator
         guard !temporary, locator != formal, pendingNavigation == nil else { return }
         let time = FormalReadingProgress.nextDate(.now,after:readAt)
@@ -190,10 +220,11 @@ final class DocumentReaderModel {
     }
     func moveUnit(_ delta: Int) {
         guard let current else { return }
-        let unit = current.unit + delta
+        let unit = (reflowDocument?.chapterIndex(for: current) ?? current.unit) + delta
         guard (0..<count).contains(unit) else { return }
         if let pdf { navigate(.pdf(page:unit,pageCount:pdf.pageCount,y:0)) }
-        else if let epub { navigate(epub.locator(chapter:unit,offset:0)) }
+        else if let reflowDocument { navigate(reflowDocument.locator(chapter:unit,offset:0)) }
+        else if let comic, let locator = try? comic.manifest.locator(format:comic.format,page:unit) { navigate(locator) }
     }
     func returnToFormal() {
         guard let formal else { return }
@@ -202,7 +233,7 @@ final class DocumentReaderModel {
         Task { await compare() }
     }
     func reflow() {
-        guard let current, epub != nil else { return }
+        guard let current, reflowDocument != nil else { return }
         selection = ""; command = Command(locator:current)
     }
     func setPDFCrop(_ value: PDFCropSettings) {
@@ -213,12 +244,13 @@ final class DocumentReaderModel {
         // Redisplay, never navigate: cropping is not a reading event.
         if let current { command = Command(locator: current) }
     }
-    func addBookmark() async {
-        guard let current else { return }
+    @discardableResult func addBookmark() async -> Bool {
+        guard !closed, active, canNavigate, !rendering, let current else { return false }
         do {
             try await store.addDocumentBookmark(bookID:book.id,locator:current,excerpt:description(current))
             bookmarks = try await store.documentBookmarks(bookID:book.id)
-        } catch { self.error = error.localizedDescription }
+            return true
+        } catch { self.error = error.localizedDescription; return false }
     }
     func removeBookmark(_ bookmark: DocumentBookmark) async {
         do { try await store.removeDocumentBookmark(id:bookmark.id); bookmarks = try await store.documentBookmarks(bookID:book.id) }
@@ -228,6 +260,8 @@ final class DocumentReaderModel {
         switch locator {
         case .pdf(let p, _, _): return "第 \(p + 1) 页 · \(String(format:"%.2f",locator.progress * 100))%"
         case .epub(_, let i, _, let o, _): return "第 \(i + 1) 章 · 字符 \(o) · \(String(format:"%.2f",locator.progress * 100))%"
+        case .kindle(_, let o, _): return "第 \((kindle?.chapterIndex(for: locator) ?? 0) + 1) 章 · 字符 \(o) · \(String(format:"%.2f",locator.progress * 100))%"
+        case .comic(_, _, _, let p, let n, _): return "第 \(p + 1) / \(n) 页 · \(String(format:"%.2f",locator.progress * 100))%"
         }
     }
     /// Cache before display-only cropping changes PDFKit's page boxes.
@@ -265,17 +299,18 @@ final class DocumentReaderModel {
 
     func search(reset: Bool = false, wrap: Bool = false, fromBeginning: Bool = false) {
         cancelSearch()
+        guard comic == nil else { error = "图片漫画暂不支持正文搜索/复制"; return }
         query = query.trimmingCharacters(in:.whitespacesAndNewlines)
         guard DocumentTextSearch.validQuery(query) else { error = "请输入 2–32 个字素簇"; return }
-        guard epub != nil || pdf?.allowsCopying == true else { error = "此 PDF 不允许搜索或提取文本"; return }
+        guard reflowDocument != nil || pdf?.allowsCopying == true else { error = "此 PDF 不允许搜索或提取文本"; return }
         if reset || searchCursor == nil || searchQuery != query {
             hits = []; searchWrapped = false; searchExhausted = false; searchQuery = query
             var offset = 0
-            if case .epub(_,_,_,let o,_) = current { offset = o }
+            if let current, let local = reflowDocument?.localOffset(for: current) { offset = local }
             if case .pdf(let index,_,let y) = current, let page = pdf?.page(at:index) {
                 offset = Self.pdfSearchOffset(page:page,y:y,original:originalPDFBounds(page))
             }
-            let unit = fromBeginning ? 0 : current?.unit ?? 0
+            let unit = fromBeginning ? 0 : currentUnit
             if fromBeginning { offset = 0 }
             searchHasPrefix = unit > 0 || offset > 0
             searchCursor = DocumentTextSearch(unit:unit,offset:offset)
@@ -293,7 +328,7 @@ final class DocumentReaderModel {
                 var batch:[DocumentSearchHit] = []
                 repeat {
                     batch += try cursor.next(query:query,count:count,limit:200-batch.count,unitBudget:4) { i in
-                        if let epub { return epub.chapters[i].text }
+                        if let reflowDocument { return reflowDocument.chapters[i].text.replacingOccurrences(of: "\u{fffc}", with: " ") }
                         // PDFKit creates autoreleased layout objects for each extracted page.
                         // Bound them to one unit even when an async scan stays on the main executor.
                         return autoreleasepool { pdf?.page(at:i)?.string ?? "" }
@@ -312,7 +347,7 @@ final class DocumentReaderModel {
     }
 
     func showHit(_ hit: DocumentSearchHit) {
-        if let epub { navigate(epub.locator(chapter:hit.unit,offset:hit.offset),preview:true,highlight:NSRange(location:hit.offset,length:hit.length)) }
+        if let reflowDocument { navigate(reflowDocument.locator(chapter:hit.unit,offset:hit.offset),preview:true,highlight:NSRange(location:hit.offset,length:hit.length)) }
         else if let pdf { navigate(.pdf(page:hit.unit,pageCount:pdf.pageCount,y:0),preview:true,highlight:NSRange(location:hit.offset,length:hit.length)) }
     }
     func acceptRemote() {
@@ -325,7 +360,7 @@ final class DocumentReaderModel {
     }
     func rejectRemote() { promptedVersion = remote?.version; remote = nil; preparingSync = false }
     func compare() async {
-        guard active, ready, openFailure == nil, !temporary, !busy, !deleting, remote == nil, let key else { return }
+        guard active, ready, !rendering, renderedCommandID == command?.id, openFailure == nil, !temporary, !busy, !deleting, remote == nil, let key else { return }
         busy = true; preparingSync = sync.isSyncEnabled
         let generation = generation, scope = sync.documentScope
         defer {
@@ -381,7 +416,7 @@ final class DocumentReaderModel {
         }
     }
     func close() {
-        setActive(false); closed = true; openGeneration = UUID(); cancelSearch()
-        selection = ""; needsPassword = false; pendingNavigation = nil; command = nil; pdf = nil; epub = nil
+        setActive(false); closed = true; openGeneration = UUID(); openingTask?.cancel(); openingTask = nil; cancelSearch()
+        selection = ""; needsPassword = false; pendingNavigation = nil; command = nil; pdf = nil; epub = nil; comic = nil; kindle = nil; reflowDocument = nil
     }
 }

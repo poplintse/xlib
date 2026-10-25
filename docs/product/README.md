@@ -10,13 +10,13 @@ PDF/EPUB 及本轮既有交互需求归入 [0.13.0 开发目标](plans/0.13.0.md
 
 当前双端已完成和需补齐的工作见 [0.13 功能完成清单](plans/0.13.0-client-completion-review.md)，区分实际业务缺口、验收缺口与未承诺增强。
 
-下一版本目标为 [0.14.1 电子书格式扩展](plans/0.14.1.md)：第一批 CBZ/CBR，第二批无 DRM 的 MOBI/AZW/AZW3。新增 [CAP-COMIC-READING](capabilities/comic-reading.md) 和 [CAP-KINDLE-READING](capabilities/kindle-reading.md)，Android/iOS 均为 planned。需求、[技术架构](../architecture/0.14.1-ebook-formats.md)和 [agent 交接](plans/0.14.1-agent-handoff.md)已建立；尚未开发、未修改现行 API 或版本，不替代 0.13 收口。用户明确要求本版本每批双端并行，全部界面/操作遵循本端 TXT 阅读器，所有公共新增/修改由 iOS agent 负责；详见 [Decision 0019](decisions/0019-parallel-clients-txt-ui-baseline.md)。
+下一版本目标为 [0.14.1 电子书格式扩展](plans/0.14.1.md)：第一批 CBZ/CBR，第二批无 DRM 的 MOBI/AZW/AZW3。新增 [CAP-COMIC-READING](capabilities/comic-reading.md) 和 [CAP-KINDLE-READING](capabilities/kindle-reading.md)；双端正式链路、公共核心/契约、Backend/PG004/005 与非真机回归已有实现和证据。四漫画原包及六 Kindle 原包均完成真实 Android↔iOS 五阶段接续，见 [Kindle 实施记录](plans/0.14.1-kindle-implementation.md)及[联合记录](plans/0.14.1-kindle-cross-client-validation.md)。需要设备的性能/压力/样本及完整版本出口仍未关闭，不替代 0.13 收口，也不表示已发布。用户要求每批双端并行，全部界面/操作遵循本端 TXT 阅读器，所有公共新增/修改由 iOS agent 负责；详见 [Decision 0019](decisions/0019-parallel-clients-txt-ui-baseline.md)。
 
 ## Development Model
 
 本项目采用渐进式多客户端开发：先完成一个客户端，再从已验证行为中提炼产品能力，逐步开发其他客户端。已实现客户端只能作为业务理解、已验证行为和 UI/交互参考，不能自动成为其他客户端的完整需求。
 
-0.14.1 按用户明确指令采用同批双端并行，替代一般模型的客户端串行顺序；跨客户端需求仍来自共同 Capability/Contract，不来自另一端 UI。各端新格式界面必须沿用本端当前 TXT 规范，公共部分统一归 iOS，格式批次仍顺序推进。该例外不追溯修改 0.13 的交付记录。
+0.14.1 按用户明确指令采用同批双端并行，替代一般模型的客户端串行顺序；跨客户端需求仍来自共同 Capability/Contract，不来自另一端 UI。各端新格式界面必须沿用本端 TXT 规范，公共部分统一归 iOS。2026-10-25 用户进一步通过 [0020](decisions/0020-defer-device-validation.md) 要求功能/界面优先、需要 iPhone 的性能/压力/样本集中后置，不再以第一批完整设备验收阻塞第二批开发；不取消最终验收。该例外不追溯修改 0.13 的交付记录。
 
 需求来源优先级：
 

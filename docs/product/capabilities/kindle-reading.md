@@ -27,7 +27,7 @@ Introduced From: 用户明确要求 0.14.1 第二批支持无 DRM 的 MOBI / AZW
 
 ## API / Contract
 
-本地阅读不需要服务。现行机器契约尚不接受 Kindle 定位；拟议扩展见 [技术设计](../../architecture/0.14.1-ebook-formats.md)。实施前完成正文规范/定位夹具及 API、Backend、双端协同，不假冒 EPUB 定位或 TXT offset。只同步进度，不上传正文、文件或书签。
+本地阅读不需要服务。现行 OpenAPI/Backend 已接受严格 `kindle-text-v1` 定位，参考规范和共用原包见 [正文规范](../../architecture/kindle-text-v1.md)。两端已接入同源核心及 typed 本地持久化，六原包正文/坐标和真实双向接续通过，见[联合记录](../plans/0.14.1-kindle-cross-client-validation.md)，不假冒 EPUB 定位或 TXT offset。只同步进度，不上传正文、文件或书签；功能证据不代表设备预算达标或服务部署。
 
 ## Edge Cases
 
@@ -37,17 +37,21 @@ MOBI6/KF8/混合文件、错误后缀、未知编码、缺失目录/图片、DRM
 
 | Client | Status | Notes |
 |---|---|---|
-| Android | planned | 0.14.1 第二批，第一批联合验收后与 iOS 并行 |
-| iOS | planned | 0.14.1 第二批，与 Android 并行；同时负责公共部分 |
-| Backend | unsupported | 不转换或渲染正文；拟议进度支持归 CAP-PROGRESS-SYNC |
+| Android | partial | 已接入同源核心、正文/图片/搜索复制/书签/恢复及 v5 定位；六原包同源、模拟器/旧格式与双端接续通过；设备/整版出口未关闭 |
+| iOS | partial | 正文、离线图片、导航/搜索/复制/书签、重排恢复及 v2 同步已实现；单元/UI、实际 HTTPS/PG17 与双端接续通过，后置设备验收见实施记录 |
+| Backend | unsupported | 不转换或渲染正文；已实现的类型化进度支持归 CAP-PROGRESS-SYNC |
 
 其他客户端未评估，见矩阵。
+
+Android 接入证据见[本端交付记录](../../../apps/android/docs/0.14.1-kindle-delivery.md)，实际接续另见联合记录；不能从单端解析/界面通过推断 G2/G3 已完成。
 
 ## Source
 
 用户确认“第二批是无 DRM 的 MOBI／AZW／AZW3”；[0.14.1 需求](../plans/0.14.1.md)、[Decision 0018](../decisions/0018-ebook-format-batches.md)。active 来自明确产品需求，非从某一解析库自动推导范围。
 
 用户最新确认的需求版本、双端并行与公共归属见 [Decision 0019](../decisions/0019-parallel-clients-txt-ui-baseline.md)；平台界面规范留在客户端和交付计划。
+
+2026-10-25 用户调整执行顺序，见 [Decision 0020](../decisions/0020-defer-device-validation.md)：需要 iPhone 的验收后置，不是缩减本能力范围或允许写入未冻结坐标。
 
 ## Related Capabilities
 

@@ -49,6 +49,11 @@ public class BookImportDeduplicatorTest {
         Files.delete(existing.toPath());
         assertFalse(guard.isDuplicate(file("again.txt", "正文"), List.of(existing)));
     }
+    @Test public void cancellationDuringFullByteComparisonPreservesBothOriginals() throws Exception {
+        File existing=file("large-original.txt","same".repeat(100000));File candidate=file("large-renamed.txt","same".repeat(100000));
+        int[] checks={0};assertThrows(java.io.IOException.class,()->new BookImportDeduplicator().isDuplicate(candidate,List.of(existing),()->++checks[0]>2));
+        assertEquals(existing.length(),candidate.length());assertTrue(BookImportDeduplicator.sameContent(candidate,existing));
+    }
 
     @Test public void comparesBeyondFirstBufferAndDetectsEmptyFiles() throws Exception {
         String prefix = "a".repeat(70_000);

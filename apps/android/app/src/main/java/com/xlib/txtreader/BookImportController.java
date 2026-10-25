@@ -16,6 +16,7 @@ final class BookImportController<T> {
         default void validate(File file, String format) throws Exception {
             if (!"txt".equals(format)) throw new IOException("不支持此文档格式");
         }
+        default void validate(File file,String format,ComicArchive.Cancellation cancelled)throws Exception { validate(file,format); }
     }
     interface Listener {
         void changed();
@@ -89,7 +90,7 @@ final class BookImportController<T> {
                     ui.execute(() -> { if (!closed) { entry.skipDuplicate(); listener.changed(); } });
                 } catch (Exception error) {
                     failed++;
-                    ui.execute(() -> { if (!closed) { if(error instanceof DocumentLimitException)listener.failure(error.getMessage()); entry.complete(null); listener.changed(); } });
+                    ui.execute(() -> { if (!closed) { if(error instanceof IOException)listener.failure(error.getMessage()); entry.complete(null); listener.changed(); } });
                 }
             }
             int totalAdded = added, totalDuplicates = duplicates, totalFailed = failed;
@@ -114,22 +115,25 @@ final class BookImportController<T> {
                 if (input == null) throw new IOException("Cannot open selected file");
                 byte[] buffer = new byte[64 * 1024];
                 int read;
-                long copied=0;boolean documentLike=title.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(pdf|epub)$");
+                long copied=0,spaceCheck=0;boolean documentLike=title.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(pdf|epub)$");
                 java.io.ByteArrayOutputStream prefix=new java.io.ByteArrayOutputStream();
                 while ((read = input.read(buffer)) != -1) {
                     copied+=read;
-                    if(prefix.size()<5){prefix.write(buffer,0,Math.min(read,5-prefix.size()));byte[] first=prefix.toByteArray();if(first.length>=2&&first[0]=='P'&&first[1]=='K')documentLike=true;if(first.length==5&&new String(first,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))documentLike=true;}
+                    if(copied>ComicArchive.MAX_SOURCE)throw new DocumentFormats.UnsupportedDocumentException("文件超过 1 GiB，请选择较小的文件");
+                    if(copied>=spaceCheck){if(directory.getUsableSpace()<read+16L*1024*1024)throw new DocumentFormats.UnsupportedDocumentException("存储空间不足，导入已取消，原书保留");spaceCheck=copied+1024*1024;}
+                    if(prefix.size()<5){prefix.write(buffer,0,Math.min(read,5-prefix.size()));byte[] first=prefix.toByteArray();if(first.length==5&&new String(first,java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))documentLike=true;}
                     if(copied>256L*1024*1024 && documentLike)throw new IOException("文档超过 256 MiB");
                     if(closed)throw new IOException("导入已取消");
                     output.write(buffer, 0, read);
                 }
                 output.flush();
             }
-            if (deduplicator.isDuplicate(temporary, existing)) throw new BookImportDeduplicator.DuplicateBookException();
-            format = DocumentFormats.detect(temporary, title);
-            source.validate(temporary, format);
+            if (deduplicator.isDuplicate(temporary, existing,()->closed)) throw new BookImportDeduplicator.DuplicateBookException();
+            format = DocumentFormats.detect(temporary, title,()->closed);
+            source.validate(temporary, format,()->closed);
+            if(closed)throw new IOException("导入已取消");
             if(!"txt".equals(format)&&++documentCount[0]>MAX_DOCUMENTS_PER_BATCH)throw new DocumentLimitException();
-            if (!temporary.renameTo(target)) throw new IOException("Cannot publish imported TXT file");
+            if (!temporary.renameTo(target)) throw new IOException("Cannot publish imported book");
         } catch (Exception error) { boolean ignored = temporary.delete(); throw error; }
         Book book = new Book();
         book.id = id; book.title = title; book.sourceName = title; book.author = "";
@@ -143,7 +147,7 @@ final class BookImportController<T> {
     }
     static final int MAX_DOCUMENTS_PER_BATCH=5;
     private static final class DocumentLimitException extends IOException {
-        DocumentLimitException(){super("PDF/EPUB 每批合计最多导入 5 本，请分批选择");}
+        DocumentLimitException(){super("图文文档每批合计最多导入 5 本，请分批选择");}
     }
     private static void discard(Book book) { boolean ignored = new File(book.path).delete(); }
 }

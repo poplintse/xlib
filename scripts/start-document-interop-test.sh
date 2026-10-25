@@ -28,4 +28,25 @@ export XLIB_INTEROP_DIRECTORY="$sandbox_dir"
 printf 'Temporary interop directory: %s\n' "$sandbox_dir"
 node "$root/services/backend/dist/test/mobile-server.js" &
 server_pid=$!
+if [ "$#" -gt 0 ]; then
+    # Optional automatic client run. Certificate trust is scoped to the test session;
+    # no simulator/system trust-store mutation and no credentials printed to logs.
+    ruby -rjson - "$sandbox_dir/connection.json" "$@" <<'RUBY'
+path = ARGV.shift
+100.times do
+  break if File.file?(path)
+  sleep 0.1
+end
+abort "Temporary HTTPS test server did not become ready" unless File.file?(path)
+connection = JSON.parse(File.read(path))
+env = {
+  "TEST_RUNNER_XLIB_DOC_INTEROP_URL" => connection.fetch("url"),
+  "TEST_RUNNER_XLIB_DOC_INTEROP_RUN" => connection.fetch("run"),
+  "TEST_RUNNER_XLIB_DOC_INTEROP_CERT" => connection.fetch("certificate")
+}
+system(env, *ARGV)
+exit($?.exitstatus || 1)
+RUBY
+    exit 0
+fi
 wait "$server_pid"

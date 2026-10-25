@@ -1,28 +1,36 @@
 # 当前实现与验收状态
 
-当前开发版本与需求计划更新：2026-10-23；下文 P5–P8 验收证据保留原范围。本文记录当前工作树和已核实发布状态；产品规则以 [docs/product](product/README.md) 为准。
+当前开发版本与需求计划更新：2026-10-25；下文 P5–P8 验收证据保留原范围。本文记录当前工作树和已核实发布状态；产品规则以 [docs/product](product/README.md) 为准。
 
-0.14.1 新增格式已进入[需求与设计](product/plans/0.14.1.md)：第一批 CBZ/CBR，第二批无 DRM MOBI/AZW/AZW3，同批双端并行，所有公共新增/修改归 iOS agent，全部界面/操作遵循本端当前 TXT 规范（R014-15）。双端 planned，尚未改存储、API 或业务代码；[技术设计](architecture/0.14.1-ebook-formats.md)及 [agent 交接](product/plans/0.14.1-agent-handoff.md)是后续实施入口，不替代 0.13 验收。
+0.14.1 的 CBZ/CBR 与无 DRM MOBI/AZW/AZW3 双端功能、公共核心/契约、SQLite v5、Backend/PG004/005 和非真机回归已完成本轮交付。官方 UnRAR 固定 7.23 正式版支持 RAR4 固实解码，原严格路径校验和 ZIP/RAR5 不变；Kindle 使用同源 MIT 核心，六原包在 Node/JSC/Android 的正文、坐标及实际五阶段接续均有通过证据，见 [Kindle 实施记录](product/plans/0.14.1-kindle-implementation.md)。两项格式能力保留 partial，表示真机性能/压力/样本和整版出口尚未关闭，不表示仍缺宿主或双端接续。需要 iPhone 的验收按 0020 后置。所有公共新增/修改归 iOS agent，全部界面/操作遵循本端 TXT 规范（R014-15）；漫画证据见 [实施记录](product/plans/0.14.1-comic-implementation.md)。本轮不替代 0.13 验收，也不表示已发布或部署。
+
+漫画补齐见实施记录第 16 节：iOS 完整 TXT 流式校验、可取消/容量保护导入、漫画首图封面与 JPEG/手势回归；公共核心修复 UnRAR 未对齐整数访问，通过 1024 例 ASan/UBSan 有界变异回归及 API23 三 ABI 配对链接/开发探针 16 KiB ELF 检查。Android 本端也已进入正式漫画链路，能力状态为 partial，不再写作未接入。上述公共编译/探针不替代最终客户端打包、设备与双端接续。最新 Kindle 单元/UI、共享核心、Backend 和真实 HTTPS/PG17 结果见 Kindle 实施记录；用户已授权分离开发与发布检查，不再用历史清单隐式阻塞普通开发检查，发布校验仍保留。
+
+用户授权后的同服务五阶段联调已通过：四原包 Android→iOS→Android 回退更新→iOS 删除→Android 确认，使用真实客户端和 HTTPS/隔离 PG17。Android build108 三阶段、iOS build123/124 两阶段均通过，保留原时间、时间优先、清单冲突和删除暂停均有实际证据；见[双端联调记录](product/plans/0.14.1-comic-cross-client-validation.md)。不再把模拟器双向接续列为缺失，物理设备/压力预算/完整界面对照和版本出口仍独立待验收。
+
+Kindle 六原包同服务五阶段也已全部通过（Android build115 与 iOS 实际客户端），见[联合记录](product/plans/0.14.1-kindle-cross-client-validation.md)。最终非真机回归：iOS 单元135通过/12条件跳过/0失败、Kindle UI2/2、共享32项、核心7项、Backend88项（含18项真实PG17）、原生安全1024例有界变异；Android owner交付293项单元及模拟器流程。最终串行 `make check` 完整通过，iOS clean build149；条件跳过、历史失败与修复链均保留，不将模拟器证据当成真机预算或发布验收。
 
 ## 组件与版本
 
+执行顺序更新（2026-10-25）：用户已通过 [Decision 0020](product/decisions/0020-defer-device-validation.md) 将需要 iPhone 的性能/压力/样本验收后置到全格式功能完成后；现在继续漫画/Kindle 功能、界面与非设备回归。完整 G1/G2/G3 未通过，但不再以连接真机或漫画完整设备验收阻塞 Kindle 开发。此变更不豁免测试，不改变格式范围、数据保护、公共契约冻结要求或版本/发布状态。
+
 | 组件 | 当前源码 | 状态依据 |
 |---|---|---|
-| Android | 0.13.0；build 以源码为准 | [version.properties](../apps/android/version.properties) |
+| Android | 0.13.1；build 以源码为准 | [version.properties](../apps/android/version.properties) |
 | iOS | 0.13.0；build 以源码为准 | [Xcode 配置](../apps/ios/XLibReader.xcodeproj/project.pbxproj) |
 | Backend | 0.10.0 | [package.json](../services/backend/package.json) |
 | macOS | 无构建目标 | planned，仅项目约束 |
 
-当前源码版本名已调整为 0.13.0，但默认开发检查仍选择 [0.12.0 draft 清单](../releases/0.12.0.yaml)，尚无匹配的 0.13.0 清单，版本准备未对齐。0.14.1 文档任务不修改这些版本源或替其完成发布准备；源码改号不表示已发布或全部验收通过。既有功能范围见 [0.13.0 计划](product/plans/0.13.0.md)，新格式目标见 0.14.1 计划。0.11.0 草稿保留，0.10.0 仍是 released/tagged 的 SQLite 强制迁移基线；旧 migrator 退役政策不变。TXT API 保持 v1，PDF/EPUB 使用 v2 类型化进度协议；Backend 组件保持 0.10.0，未部署。
+当前源码版本名为 Android 0.13.1 / iOS 0.13.0，没有匹配当前组合的发布清单，版本准备未对齐。普通 `make check` 不再默认绑定历史清单；显式 RELEASE/RELEASE_VERSION、check-alpha、release-check 仍严格检查版本及 build。0.14.1 开发不通过伪造已完成发布清单来绕过检查；源码改号不表示已发布或全部验收通过。既有功能范围见 [0.13.0 计划](product/plans/0.13.0.md)，新格式目标见 0.14.1 计划。0.11.0/0.12.0 草稿保留，0.10.0 仍是 released/tagged 的 SQLite 强制迁移基线；旧 migrator 退役政策不变。TXT API 保持 v1，PDF/EPUB/漫画/Kindle 使用 v2 类型化进度协议；Backend 组件保持 0.10.0，新增漫画/Kindle 实现尚未部署。
 
 ## 当前产品能力与接口
 
-- 14 项 active 能力、1 项 candidate（自动翻页）；含 0.14.1 的两项新阅读能力，双端均为 planned。PDF/EPUB 已有 Android/iOS 实现及模拟器和真实隔离 PostgreSQL 接续测试，性能与发布验收待完成。用户已确认 Android 先行、先 PDF 后 EPUB，密码输入与搜索/书签/复制/阅读进度同步纳入 0.13.0，Android 验证后再实施 iOS；范围见 [多格式阅读需求](product/multi-format-reading.md)。各端状态见 [矩阵](product/matrix/capability-matrix.md)，用户已确认的规则集中于能力文件，决策解释理由。
+- 14 项 active 能力、1 项 candidate（自动翻页）；含 0.14.1 的两项新阅读能力，漫画与 Kindle 双端功能及实际联合接续已通过本轮非真机验证，状态仍为 partial，等待后置设备验收和整版出口。PDF/EPUB 已有 Android/iOS 实现及模拟器和真实隔离 PostgreSQL 接续测试，性能与发布验收待完成。0.13 曾按 Android 先行、先 PDF 后 EPUB，再实施 iOS；该历史顺序不约束 0.14.1 同批并行。各端状态见 [矩阵](product/matrix/capability-matrix.md)，用户已确认的规则集中于能力文件，决策解释理由。
 - 旧同步长文中的 offset 优先算法、手动应用配置要求、全量删除及身份删除说明已移除；保留稳定文件入口及有用的平台实现细节。
 - 后端与 OpenAPI 新增 `DELETE /v1/progress/{bookHash}/{fileSize}`，只删除认证身份下指定文件的进度，不存在记录也返回 204。
 - 旧的全量进度清空与身份删除路由、服务方法已移除。两端传输层改为 deleteBookProgress；旧全量删除协调器方法及未被调用的 Android 确认方法已删除。初次盘点将这个 Android 方法误计为用户入口，此处纠正。
 - Android/iOS 均已补齐单书删除用户入口、在途上传排序及阅读会话暂停；0.11.0 真实服务与跨设备行为由用户确认通过。
-- 根检查与默认清单在 0.13 开发期选择 0.12.0；当前源码已改号，版本准备不匹配见上文。历史 0.11.0 退役策略回归使用独立版本夹具，不随开发版本变化而失效。Android/iOS 构建自动递增 build 号，只有显式传入不同 `VERSION` 时更新组件版本名；Backend 仅在显式传入 `VERSION` 时更新 package 版本。检查入口在构建前后校验版本名；CI 缺少清单时失败，开发检查允许 build 号前进，正式发布仍严格匹配最终 build。
+- 普通开发检查/CI 不隐式选发布清单，显式选择缺失或不匹配的清单仍失败。历史 0.11.0 退役策略与开发/发布入口回归使用隔离夹具，不依赖当前组件版本。Android/iOS 构建自动递增 build 号，只有显式传入不同 `VERSION` 时更新组件版本名；Backend 仅在显式传入 `VERSION` 时更新 package 版本。Alpha 保留版本名/清单不变检查，正式发布仍严格匹配最终 build。
 
 ## 已确认能力的实现
 
@@ -96,7 +104,7 @@ iPhone 15 Pro Max / iOS 26.5.2 已执行 102 项普通单元测试、22 个不�
 
 同日追加 PDF 手动左右裁边：所有 PDF 全局共用、不保存，重启应用后默认关闭；原 PDF、正式进度与同步坐标保持不变。12 项文档单元与 2 项 UI 真机回归全部通过，含跨书共用、恢复、边缘对齐及原有 PDF 流程；`make check` 通过。当前版本 0.12.0 build 86，未提交或发布；详细证据见上述真机记录的裁边追加章节。
 
-产品总览和能力文档中的“PDF/EPUB 尚未实现”“v2 同步待实施”已按代码及已有服务互操作证据纠正。复杂真实样本、低端设备、完整系统内存与性能预算仍有验收边界；开发版本保持 0.12.0，尚未执行版本升级或发布。
+产品总览和能力文档中的“PDF/EPUB 尚未实现”“v2 同步待实施”已按代码及已有服务互操作证据纠正。复杂真实样本、低端设备、完整系统内存与性能预算仍有验收边界；该历史轮开发版本为 0.12.0，当前组件版本见上表，未因此发布。
 
 ## 0.13 双端功能补齐核对（2026-10-23）
 

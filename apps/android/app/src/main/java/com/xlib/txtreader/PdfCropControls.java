@@ -20,7 +20,7 @@ final class PdfCropControls extends LinearLayout {
         super(context); this.listener = listener;
         setOrientation(VERTICAL);
         int padding = UiKit.dp(context, 16);
-        setPadding(padding, padding / 2, padding, padding / 2);
+        setPadding(0, padding / 2, 0, padding / 2);
         int color = dark ? UiKit.DARK_TEXT : UiKit.LIGHT_TEXT;
         setBackgroundColor(dark ? UiKit.DARK_SURFACE : UiKit.LIGHT_SURFACE);
         enabled = new CheckBox(context); enabled.setText("启用裁边"); enabled.setTextColor(color); addView(enabled);

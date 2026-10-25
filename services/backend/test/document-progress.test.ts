@@ -1,9 +1,65 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { documentLocatorSchema, documentProgress, documentSyncSchema } from "../src/document-progress.js";
+import { compatibleDocumentLocators, documentLocatorSchema, documentProgress, documentSyncSchema } from "../src/document-progress.js";
+
+const comicVectors = JSON.parse(readFileSync(new URL("../../../contracts/fixtures/comic-locators.json", import.meta.url), "utf8")) as {
+  base: Record<string, unknown>;
+  validOverrides: { id: string; overrides: Record<string, unknown>; progress: number }[];
+  rounding: { input: number; expected: number }[];
+  invalidOverrides: { id: string; overrides: Record<string, unknown> }[];
+};
 
 describe("typed document contract", () => {
+  it("uses shared Kindle bounds and rejects incompatible canonical identities", () => {
+    const vectors = JSON.parse(readFileSync(new URL("../../../contracts/fixtures/kindle-locators.json",import.meta.url),"utf8")) as typeof comicVectors;
+    const base = documentLocatorSchema.parse(vectors.base);
+    for (const vector of vectors.validOverrides) {
+      const locator = documentLocatorSchema.parse({...vectors.base,...vector.overrides});
+      expect(documentProgress(locator),vector.id).toBe(vector.progress);
+    }
+    for (const vector of vectors.invalidOverrides)
+      expect(documentLocatorSchema.safeParse({...vectors.base,...vector.overrides}).success,vector.id).toBe(false);
+    for (const key of Object.keys(vectors.base)) {
+      const missing = {...vectors.base};delete missing[key];
+      expect(documentLocatorSchema.safeParse(missing).success,key).toBe(false);
+    }
+    expect(compatibleDocumentLocators(base,documentLocatorSchema.parse({...vectors.base,textOffset:20}))).toBe(true);
+    for (const overrides of [{textHash:"b".repeat(64)},{textLength:41}])
+      expect(compatibleDocumentLocators(base,documentLocatorSchema.parse({...vectors.base,...overrides}))).toBe(false);
+  });
+  it("uses the shared CBZ/CBR locator bounds, hashes and page-level formula", () => {
+    for (const vector of comicVectors.validOverrides) {
+      const locator = documentLocatorSchema.parse({ ...comicVectors.base, ...vector.overrides });
+      expect(documentProgress(locator), vector.id).toBe(vector.progress);
+    }
+    for (const vector of comicVectors.invalidOverrides)
+      expect(documentLocatorSchema.safeParse({ ...comicVectors.base, ...vector.overrides }).success, vector.id).toBe(false);
+    for (const field of Object.keys(comicVectors.base)) {
+      const locator = { ...comicVectors.base };
+      delete locator[field];
+      expect(documentLocatorSchema.safeParse(locator).success, `missing ${field}`).toBe(false);
+    }
+    for (const y of [NaN, Infinity, -Infinity])
+      expect(documentLocatorSchema.safeParse({ ...comicVectors.base, y }).success).toBe(false);
+  });
+  it("rounds comic y half-up at exactly six decimal places, without changing page progress", () => {
+    for (const vector of comicVectors.rounding) {
+      const locator = documentLocatorSchema.parse({ ...comicVectors.base, y: vector.input });
+      expect(locator).toHaveProperty("y", vector.expected);
+      expect(documentProgress(locator)).toBe(1 / 3);
+      expect(documentLocatorSchema.parse(locator)).toEqual(locator);
+    }
+  });
+  it("requires comic manifest identity and only compares page keys on the same page", () => {
+    const base = documentLocatorSchema.parse(comicVectors.base);
+    const changed = (overrides: Record<string, unknown>) => documentLocatorSchema.parse({ ...comicVectors.base, ...overrides });
+    expect(compatibleDocumentLocators(base, changed({ y: 1 }))).toBe(true);
+    expect(compatibleDocumentLocators(base, changed({ page: 1, pageKey: "c".repeat(64) }))).toBe(true);
+    for (const overrides of [{ format: "cbr" }, { manifestHash: "c".repeat(64) }, { pageCount: 4 }, { pageKey: "c".repeat(64) }])
+      expect(compatibleDocumentLocators(base, changed(overrides))).toBe(false);
+    expect(compatibleDocumentLocators(base, documentLocatorSchema.parse({ format: "pdf", version: 1, page: 0, pageCount: 3, y: 0 }))).toBe(false);
+  });
   it("matches Android and Swift original-file and coordinate fixtures", () => {
     const vectors = JSON.parse(readFileSync(new URL("../../../contracts/fixtures/documents/coordinates.json", import.meta.url), "utf8")) as { file: string; bookHash: string; fileSize: number; locator: unknown; progress: number }[];
     for (const vector of vectors) {

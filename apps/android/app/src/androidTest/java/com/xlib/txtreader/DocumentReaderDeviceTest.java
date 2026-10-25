@@ -60,11 +60,17 @@ public class DocumentReaderDeviceTest {
         while(SystemClock.uptimeMillis()<end){instrument.waitForIdleSync();if(check.getAsBoolean())return;Thread.sleep(40);}
         throw new AssertionError("Reader operation timed out");
     }
-    private void launch(Book b)throws Exception{activity=(DocumentReaderActivity)instrument.startActivitySync(new Intent(context,DocumentReaderActivity.class).putExtra("bookId",b.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));instrument.waitForIdleSync();Thread.sleep(350);}
+    private void launch(Book b)throws Exception{
+        activity=(DocumentReaderActivity)instrument.startActivitySync(new Intent(context,DocumentReaderActivity.class).putExtra("bookId",b.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Password/error dialogs legitimately own focus while opening. Only
+        // require the body to own focus when sending a body gesture in click().
+        instrument.waitForIdleSync();Thread.sleep(350);
+    }
     private Book save(File file,String format)throws Exception{
         Book b=new Book();b.id=991;b.title=b.sourceName="device-test."+format;b.format=format;b.encoding="UTF-8";b.path=file.getAbsolutePath();b.fileSize=file.length();
         assertTrue(database.saveBooks(List.of(b),null,0,0));return b;
     }
+    private void screenshot(String name)throws Exception{Thread.sleep(350);Bitmap image=instrument.getUiAutomation().takeScreenshot();try(java.io.FileOutputStream out=new java.io.FileOutputStream(new File(context.getExternalFilesDir(null),name))){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}image.recycle();}
     private void click(String label)throws Exception{
         long end=SystemClock.uptimeMillis()+8000;
         boolean revealed=false;
@@ -78,8 +84,8 @@ public class DocumentReaderDeviceTest {
             }
             AccessibilityNodeInfo described=byDescription(root,label);
             if(described!=null&&described.performAction(AccessibilityNodeInfo.ACTION_CLICK)){instrument.waitForIdleSync();return;}
-            if(!revealed&&activity!=null&&field(activity,"readerChrome")!=null&&!(boolean)field(activity,"readerMenusOpen")){
-                revealed=true;View page=(View)field(activity,"pdfView");int[] xy=new int[2];instrument.runOnMainSync(()->page.getLocationOnScreen(xy));
+            if(!revealed&&activity!=null&&activity.hasWindowFocus()&&field(activity,"readerChrome")!=null&&!(boolean)field(activity,"readerMenusOpen")){
+                revealed=true;View page=(View)(field(activity,"epubView")!=null?field(activity,"epubView"):field(activity,"pdfView"));int[] xy=new int[2];instrument.runOnMainSync(()->page.getLocationOnScreen(xy));
                 long down=SystemClock.uptimeMillis();sendPointer(down,MotionEvent.ACTION_DOWN,xy[0]+page.getWidth()*.45f,xy[1]+page.getHeight()/2f);sendPointer(down,MotionEvent.ACTION_UP,xy[0]+page.getWidth()*.45f,xy[1]+page.getHeight()/2f);
                 Thread.sleep(android.view.ViewConfiguration.getDoubleTapTimeout()+80);
             }
@@ -135,7 +141,7 @@ public class DocumentReaderDeviceTest {
         assertEquals(0,database.loadBooks().get(0).updatedAt);
         DocumentLocator original=database.loadBooks().get(0).locator;
         float before=new ReadingPreferences(database).readingFontSize();
-        click("排版");click("增大字号");waitFor(()->field(activity,"position").equals(original)&&field(activity,"sync")!=null);
+        click("排版");screenshot("modern-epub-formatting.png");click("增大字号");screenshot("modern-epub-menu.png");waitFor(()->field(activity,"position").equals(original)&&field(activity,"sync")!=null);
         waitFor(()->new ReadingPreferences(database).readingFontSize()>before&&field(field(activity,"epubView"),"completion")==null);
         assertEquals(original,database.loadBooks().get(0).locator);assertEquals(0,database.loadBooks().get(0).updatedAt);
         assertEquals("true",js("parseFloat(getComputedStyle(document.querySelector('p')).fontSize)>"+before));
@@ -183,13 +189,13 @@ public class DocumentReaderDeviceTest {
         click("排版");click("深色正文");
         waitFor(()->preferences.appTheme()==ReaderSettingsOptions.THEME_DARK);
         // Real WebView computed style confirms the persisted theme was applied to content.
-        waitFor(()->{try{return "\"rgb(23, 32, 27)\"".equals(js("getComputedStyle(document.documentElement).backgroundColor"));}catch(Exception failure){throw new AssertionError(failure);}});
+        waitFor(()->{try{return "\"rgb(16, 19, 18)\"".equals(js("getComputedStyle(document.documentElement).backgroundColor"));}catch(Exception failure){throw new AssertionError(failure);}});
         assertEquals(0,database.loadBooks().get(0).updatedAt);
         java.util.concurrent.ExecutorService previous=(java.util.concurrent.ExecutorService)field(activity,"worker");
         instrument.runOnMainSync(()->activity.finish());assertTrue(previous.awaitTermination(10,TimeUnit.SECONDS));
         launch(database.loadBooks().get(0));waitFor(()->field(activity,"sync")!=null);
         assertTrue((boolean)field(activity,"dark"));
-        assertEquals("\"rgb(23, 32, 27)\"",js("getComputedStyle(document.documentElement).backgroundColor"));
+        assertEquals("\"rgb(16, 19, 18)\"",js("getComputedStyle(document.documentElement).backgroundColor"));
         instrument.runOnMainSync(()->assertNotEquals(0,activity.getWindow().getAttributes().flags&flag));
         assertEquals(0,database.loadBooks().get(0).updatedAt);
     }
@@ -202,11 +208,11 @@ public class DocumentReaderDeviceTest {
         worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
         assertTrue(entered.await(5,TimeUnit.SECONDS));
         try{
-            click("搜索");input("Hello");click("从书首搜索");click("搜索");
+            click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从书首搜索");click("搜索");
             click("停止搜索");waitFor(()->field(activity,"search")==null);
         }finally{release.countDown();}
         worker.submit(()->{}).get(10,TimeUnit.SECONDS);
-        click("搜索");input("Hello");click("从书首搜索");click("搜索");
+        click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从书首搜索");click("搜索");
         waitFor(()->!(boolean)field(activity,"searching"));
         List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
         assertEquals(3,hits.size());assertEquals(0,hits.get(0).locator.page);

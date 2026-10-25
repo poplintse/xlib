@@ -12,6 +12,7 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
         <activity android:name=".DocumentReaderActivity" android:exported="false" />
+        <activity android:name=".ComicPreviewActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

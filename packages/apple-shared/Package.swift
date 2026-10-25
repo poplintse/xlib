@@ -11,9 +11,13 @@ let package = Package(
     products: [
         .library(name: "AppleShared", targets: ["AppleShared"]),
     ],
+    dependencies: [.package(path: "../native-archive")],
     targets: [
         .systemLibrary(name: "CZlib"),
-        .target(name: "AppleShared", dependencies: ["CZlib"], resources: [.process("Resources")]),
+        .target(name: "CComicArchive", dependencies: [
+            .product(name: "XLibArchiveCore", package: "native-archive"),
+            .product(name: "XLibUnRAR", package: "native-archive")]),
+        .target(name: "AppleShared", dependencies: ["CZlib", "CComicArchive"], resources: [.process("Resources")]),
         .testTarget(name: "AppleSharedTests", dependencies: ["AppleShared"]),
     ]
 )

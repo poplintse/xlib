@@ -21,7 +21,29 @@ const epub = z.object({
   textOffset: integer.max(2147483647), textLength: integer.max(2147483647),
 }).strict().refine(value => value.spineIndex < value.spineCount && value.textOffset <= value.textLength,
   "content position out of range");
-export const documentLocatorSchema = z.union([pdf, epub]);
+// Use decimal arithmetic so binary multiplication cannot move an exact half
+// tie (such as 0.5000005) below the six-decimal rounding boundary.
+function comicY(value: number): number {
+  const [mantissa, exponent = "0"] = value.toString().split("e");
+  const [whole, fraction = ""] = mantissa!.split(".");
+  const digits = BigInt(whole! + fraction);
+  const scale = 6 + Number(exponent) - fraction.length;
+  if (scale >= 0) return Number(digits * 10n ** BigInt(scale)) / 1e6;
+  const divisor = 10n ** BigInt(-scale);
+  return Number((digits * 2n + divisor) / (divisor * 2n)) / 1e6;
+}
+const comic = z.object({
+  format: z.enum(["cbz", "cbr"]), version: z.literal(1), profile: z.literal("comic-order-v1"),
+  manifestHash: z.string().regex(/^[0-9a-f]{64}$/), pageKey: z.string().regex(/^[0-9a-f]{64}$/),
+  page: integer, pageCount: z.number().int().min(1).max(10_000),
+  y: z.number().finite().min(0).max(1).transform(comicY),
+}).strict().refine(value => value.page < value.pageCount, "page out of range");
+const kindle = z.object({
+  format: z.literal("kindle"), version: z.literal(1), profile: z.literal("kindle-text-v1"),
+  textHash: z.string().regex(/^[0-9a-f]{64}$/), textOffset: integer.max(2147483647),
+  textLength: z.number().int().min(1).max(2147483647),
+}).strict().refine(value => value.textOffset <= value.textLength, "content position out of range");
+export const documentLocatorSchema = z.union([pdf, epub, comic, kindle]);
 export type DocumentLocator = z.infer<typeof documentLocatorSchema>;
 export const documentSyncSchema = z.object({ items: z.array(z.object({
   bookHash: z.string().regex(/^[0-9a-f]{64}$/), fileSize: z.number().int().safe().positive(),
@@ -40,8 +62,23 @@ interface Row {
   device_id: string; device_uid: string; device_name: string; platform: "ios" | "android";
 }
 export function documentProgress(locator: DocumentLocator): number {
-  return locator.format === "pdf" ? (locator.page + locator.y) / locator.pageCount
-    : (locator.spineIndex + (locator.textLength ? locator.textOffset / locator.textLength : 0)) / locator.spineCount;
+  if (locator.format === "kindle") return locator.textOffset / locator.textLength;
+  if (locator.format === "pdf") return (locator.page + locator.y) / locator.pageCount;
+  if (locator.format === "epub")
+    return (locator.spineIndex + (locator.textLength ? locator.textOffset / locator.textLength : 0)) / locator.spineCount;
+  return (locator.page + 1) / locator.pageCount;
+}
+export function compatibleDocumentLocators(previous: DocumentLocator, incoming: DocumentLocator): boolean {
+  if (previous.format !== incoming.format || previous.version !== incoming.version) return false;
+  if (previous.format === "kindle") return incoming.format === "kindle"
+    && previous.profile === incoming.profile && previous.textHash === incoming.textHash && previous.textLength === incoming.textLength;
+  if (previous.format === "cbz" || previous.format === "cbr") {
+    if (incoming.format !== "cbz" && incoming.format !== "cbr") return false;
+    return previous.profile === incoming.profile && previous.manifestHash === incoming.manifestHash
+      && previous.pageCount === incoming.pageCount
+      && (previous.page !== incoming.page || previous.pageKey === incoming.pageKey);
+  }
+  return true;
 }
 function state(row: Row) {
   const locator = documentLocatorSchema.parse(row.locator);
@@ -71,8 +108,8 @@ export class DocumentProgressService {
       for (const item of input.items) {
         const previous = (await client.query<Row>(select, [auth.userId, item.bookHash, String(item.fileSize)])).rows[0];
         if (!previous && ++total > 10_000) throw new ApiError(422, "PROGRESS_LIMIT_REACHED", "progress limit reached");
-        if (previous && (previous.locator.format !== item.locator.format || previous.locator.version !== item.locator.version))
-          throw new ApiError(422, "VALIDATION_FAILED", "document format or locator version mismatch");
+        if (previous && !compatibleDocumentLocators(documentLocatorSchema.parse(previous.locator), item.locator))
+          throw new ApiError(422, "VALIDATION_FAILED", "incompatible document locator");
         const adjusted = item.readAtMs > now + 5 * 60_000;
         const time = adjusted ? now : item.readAtMs;
         const accepted = !previous || time > previous.read_at.getTime() ||

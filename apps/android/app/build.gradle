@@ -29,6 +29,8 @@ if (localPropsFile.exists()) {
 android {
     namespace "com.xlib.txtreader"
     compileSdk 35
+    ndkVersion "27.2.12479018"
+    externalNativeBuild { cmake { path file("src/main/cpp/CMakeLists.txt"); version "3.22.1" } }
 
     signingConfigs {
         create("release") {
@@ -42,6 +44,8 @@ android {
     defaultConfig {
         applicationId "com.xlib.txtreader"
         minSdk 23
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+        externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }
         targetSdk 35
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         versionCode currentCode
@@ -60,6 +64,7 @@ android {
     }
 
     sourceSets {
+        main.assets.srcDir layout.buildDirectory.dir("generated/kindleAssets")
         test.resources.srcDir rootProject.file("../../contracts/fixtures")
         androidTest.assets.srcDir rootProject.file("../../contracts/fixtures")
         // Large fixtures are opt-in test inputs, never shipped in the application.
@@ -83,6 +88,20 @@ android {
         }
     }
 }
+
+// Bundle the exact shared sources; never maintain a second Android canonicalizer.
+def kindleRoot = rootProject.file("../../packages/kindle-core")
+def kindleAssets = tasks.register("prepareKindleAssets") {
+    inputs.files(["entities.js", "vendor/mobi.decoder.js", "core.js", "vendor/LICENSE"].collect { new File(kindleRoot, it) })
+    outputs.dir layout.buildDirectory.dir("generated/kindleAssets")
+    doLast {
+        def out = layout.buildDirectory.dir("generated/kindleAssets").get().asFile
+        out.mkdirs()
+        new File(out, "kindle-core.js").setText(["entities.js", "vendor/mobi.decoder.js", "core.js"].collect { new File(kindleRoot,it).getText("UTF-8") }.join("\n"), "UTF-8")
+        new File(out, "kindle-LICENSE.txt").bytes = new File(kindleRoot,"vendor/LICENSE").bytes
+    }
+}
+tasks.named("preBuild").configure { dependsOn kindleAssets }
 
 dependencies {
     implementation "com.tom-roush:pdfbox-android:2.0.27.0"

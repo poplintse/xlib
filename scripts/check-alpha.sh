@@ -66,7 +66,7 @@ else
     destination="platform=iOS Simulator,id=$simulator_id"
 fi
 
-"$root/scripts/check-local.sh"
+RELEASE_VERSION="$release_version" "$root/scripts/check-local.sh"
 "$root/scripts/test-backend-postgres.sh"
 "$root/scripts/build-android-debug.sh"
 

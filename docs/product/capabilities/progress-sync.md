@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-0.14.1 planned 扩展：CBZ/CBR 和无 DRM Kindle 接入本能力，阅读阶段、时间裁决、双方百分比、活动书上传和单书删除暂停规则全部保持。拟议新定位见 [技术设计](../../architecture/0.14.1-ebook-formats.md)；现行 OpenAPI/Backend 只实现 TXT/PDF/EPUB，不因本计划自动支持漫画或 Kindle。下方 implemented 只指既有范围。
+0.14.1 扩展：CBZ/CBR 和无 DRM Kindle 复用阅读阶段、时间裁决、双方百分比、活动书上传和单书删除暂停规则。现行 OpenAPI/Backend 已支持漫画与 Kindle locator，新增 PG004/005，旧 TXT/PDF/EPUB 语义不变。漫画四原包已做双端模拟器接续；Kindle 目前是 iOS→真实 HTTPS/PG17 验证，不代签 Android。详见 [Kindle 实施记录](../plans/0.14.1-kindle-implementation.md)。
 
 v1 定位契约与实现为 TXT；PDF/EPUB 使用双端与 Backend 已实现的独立 v2 类型化定位协议，包含格式、定位版本及进度展示语义，并与旧客户端隔离，见 [多格式阅读需求](../multi-format-reading.md)。页面/内容位置不可伪装成 byte offset。密码文档各端分别解锁，可定位后才开始阅读前比较；密码不参与同步。
 

@@ -20,6 +20,9 @@ final class ReadingPreferences {
     static final String KEY_FONT_FAMILY = "font_family";
     static final String KEY_FONT_SIZE = "font_size";
     static final String KEY_LINE_SPACING = "line_spacing";
+    static final String KEY_COMIC_RIGHT_TO_LEFT = "comic_right_to_left";
+    boolean comicRightToLeft() { return getBoolean(KEY_COMIC_RIGHT_TO_LEFT,false); }
+    void setComicRightToLeft(boolean value) { put(KEY_COMIC_RIGHT_TO_LEFT,value); }
     int appTheme() {
         return ReaderSettingsOptions.normalizeTheme(
                 getInt(KEY_APP_THEME, ReaderSettingsOptions.THEME_LIGHT));

@@ -71,6 +71,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int PICK_TXT_REQUEST = 1001;
+    private static final int PICK_COMIC_PREVIEW_REQUEST = 1003;
     private static final String PREFS = "xlib_reader";
     private static final int THEME_LIGHT = ReaderSettingsOptions.THEME_LIGHT;
     private static final int THEME_DARK = ReaderSettingsOptions.THEME_DARK;
@@ -272,6 +273,7 @@ public class MainActivity extends Activity {
                     public String name(Uri uri) { return queryDisplayName(uri); }
                     public InputStream open(Uri uri) throws Exception { return getContentResolver().openInputStream(uri); }
                     public void validate(File file, String format) throws Exception { DocumentFormats.validate(MainActivity.this, file, format); }
+                    public void validate(File file,String format,ComicArchive.Cancellation cancelled)throws Exception{DocumentFormats.validate(MainActivity.this,file,format,cancelled);}
                 }, libraryExecutor, task -> mainHandler.post(task), new BookImportController.Listener() {
                     public void changed() { refreshImportLibrary(); }
                     public void publish(Book book) {
@@ -481,7 +483,7 @@ public class MainActivity extends Activity {
 
         ImageButton add = makeIconButton();
         add.setImageResource(R.drawable.ic_add_book);
-        add.setContentDescription("添加 TXT");
+        add.setContentDescription("添加书籍");
         UiKit.styleIconButton(this, add, accent, accentContainer, 16);
         add.setOnClickListener(v -> pickTxtFile());
         header.addView(add, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -669,11 +671,11 @@ public class MainActivity extends Activity {
             CheckBox checkBox = new CheckBox(this);
             checkBox.setChecked(selectedBookIds.contains(book.id));
             checkBox.setOnClickListener(v -> toggleBookSelection(book));
-            row.addView(checkBox, new LinearLayout.LayoutParams(dp(44), dp(52)));
+            row.addView(checkBox, new LinearLayout.LayoutParams(dp(48), dp(52)));
         }
 
         TextView badge = new TextView(this);
-        badge.setText(R.string.txt_badge);
+        badge.setText(book.format.toUpperCase(Locale.ROOT));
         badge.setGravity(Gravity.CENTER);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         badge.setTextColor(accent);
@@ -681,7 +683,11 @@ public class MainActivity extends Activity {
         badge.setBackground(UiKit.rounded(this, accentContainer, 12));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(58), dp(82));
         badgeLp.rightMargin = dp(14);
-        row.addView(badge, badgeLp);
+        if("cbz".equals(book.format)||"cbr".equals(book.format)||"kindle".equals(book.format)) {
+            android.widget.ImageView cover=new android.widget.ImageView(this);cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);cover.setContentDescription("书籍封面");cover.setBackground(badge.getBackground());cover.setClipToOutline(true);
+            android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.addView(badge,new android.widget.FrameLayout.LayoutParams(-1,-1));frame.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));row.addView(frame,badgeLp);
+            libraryExecutor.execute(()->{try{android.graphics.Bitmap image="kindle".equals(book.format)?KindleCoverCache.load(this,book):ComicCoverCache.load(this,book);mainHandler.post(()->{if(activityDestroyed||!cover.isAttachedToWindow())image.recycle();else cover.setImageBitmap(image);});}catch(Exception ignored){/* The format badge remains available if the original/cache is unavailable. */}});
+        }else row.addView(badge, badgeLp);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -881,9 +887,9 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(20), dp(22), dp(14));
-        UiKit.styleCard(this, card, surface, 24, 12);
+        UiKit.styleCard(this, card, surface, UiKit.DIALOG_RADIUS, 8);
         TextView heading = new TextView(this);
-        UiKit.styleTitle(heading, text, 19);
+        UiKit.styleTitle(heading, text, 22);
         heading.setText(title);
         card.addView(heading);
         TextView body = new TextView(this);
@@ -893,7 +899,7 @@ public class MainActivity extends Activity {
         body.setLineSpacing(dp(3), 1f);
         body.setPadding(0, dp(10), 0, dp(12));
         card.addView(body);
-        LinearLayout actions = new LinearLayout(this);
+        LinearLayout actions = new AdaptiveRow(this);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         Button cancel = makeButton(negative);
         UiKit.styleButton(this, cancel, Color.TRANSPARENT, muted, 14);
@@ -903,19 +909,18 @@ public class MainActivity extends Activity {
                         : (dark ? UiKit.DARK_ACCENT_CONTAINER : UiKit.LIGHT_ACCENT_CONTAINER),
                 destructive ? destructiveText : accent, 14);
         confirm.setOnClickListener(v -> { if (onPositive != null) onPositive.run(); dialog.dismiss(); });
-        actions.addView(cancel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+        actions.addView(cancel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         confirmLp.leftMargin = dp(6);
         actions.addView(confirm, confirmLp);
         card.addView(actions);
-        dialog.setContentView(card);
+        AppDialogs.customContent(dialog,card);
         dialog.setOnCancelListener(ignored -> { if (onNegative != null) onNegative.run(); });
-        dialog.show();
+        AppDialogs.showCustom(dialog);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            AppDialogs.window(dialog);
         }
         return dialog;
     }
@@ -949,29 +954,29 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(22), dp(20), dp(22), dp(14));
-        UiKit.styleCard(this, card, surface, 24, 12);
+        UiKit.styleCard(this, card, surface, UiKit.DIALOG_RADIUS, 8);
         TextView heading = new TextView(this);
         heading.setText("编辑书籍信息");
-        UiKit.styleTitle(heading, text, 19);
+        UiKit.styleTitle(heading, text, 22);
         card.addView(heading);
         EditText titleInput = new EditText(this);
         titleInput.setSingleLine(true);
-        titleInput.setHint("书名");
+        titleInput.setHint("书名");titleInput.setContentDescription("书名");
         titleInput.setText(TextUtils.isEmpty(book.title) ? defaultBookName(book) : book.title);
         titleInput.setSelection(titleInput.length());
         styleDialogInput(titleInput, text, muted, variant);
         EditText authorInput = new EditText(this);
         authorInput.setSingleLine(true);
-        authorInput.setHint("作者");
+        authorInput.setHint("作者");authorInput.setContentDescription("作者");
         authorInput.setText(editableBookAuthor(book));
         authorInput.setSelection(authorInput.length());
         styleDialogInput(authorInput, text, muted, variant);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
         titleLp.topMargin = dp(14);
         card.addView(titleInput, titleLp);
         LinearLayout.LayoutParams authorLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
         authorLp.topMargin = dp(8);
         card.addView(authorInput, authorLp);
         Button cloudDelete = makeButton("删除此书的云端进度");
@@ -982,7 +987,7 @@ public class MainActivity extends Activity {
         });
         card.addView(cloudDelete, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        LinearLayout actions = new LinearLayout(this);
+        LinearLayout actions = new AdaptiveRow(this);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         Button cancel = makeButton("取消");
         UiKit.styleButton(this, cancel, Color.TRANSPARENT, muted, 14);
@@ -1004,31 +1009,26 @@ public class MainActivity extends Activity {
                     mainHandler.postDelayed(this::showLibrary, 200L);
                 });
         actions.addView(cancel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
         saveLp.leftMargin = dp(6);
         actions.addView(save, saveLp);
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         actionsLp.topMargin = dp(8);
         card.addView(actions, actionsLp);
-        dialog.setContentView(card);
-        dialog.show();
+        AppDialogs.customContent(dialog,card);
+        AppDialogs.showCustom(dialog);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            AppDialogs.window(dialog);
         }
     }
 
     private void styleDialogInput(EditText input, int text, int muted, int variant) {
-        input.setTextColor(text);
-        input.setHintTextColor(muted);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        input.setBackground(UiKit.rounded(this, variant, 12));
-        input.setPadding(dp(14), 0, dp(14), 0);
+        UiKit.styleInput(this, input, text == UiKit.DARK_TEXT);
     }
 
     private void hideKeyboard(View view) {
@@ -1082,15 +1082,25 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/pdf", "application/epub+zip"});
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/pdf", "application/epub+zip", "application/x-mobipocket-ebook", "application/vnd.amazon.ebook", "application/x-mobi8-ebook", "application/zip", "application/x-cbz", "application/vnd.comicbook+zip", "application/vnd.comicbook-rar", "application/x-rar-compressed", "application/octet-stream"});
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(intent, PICK_TXT_REQUEST);
+    }
+
+    private void pickComicPreview() {
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");
+        startActivityForResult(intent,PICK_COMIC_PREVIEW_REQUEST);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 1002) { loadBooks(); showLibrary(); return; }
+        if(requestCode==PICK_COMIC_PREVIEW_REQUEST&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+            Intent intent=new Intent(this,ComicPreviewActivity.class);intent.setData(data.getData());
+            String name=null;try{name=queryDisplayName(data.getData());}catch(Exception ignored){}
+            intent.putExtra("sourceName",name);startActivity(intent);return;
+        }
         if (requestCode == PICK_TXT_REQUEST && resultCode == RESULT_OK && data != null) {
             List<Uri> selected = new ArrayList<>();
             android.content.ClipData clips = data.getClipData();
@@ -1112,9 +1122,10 @@ public class MainActivity extends Activity {
     }
 
     private void openBook(Book book) {
+        if(!DocumentFormats.readable(book.format)){Toast.makeText(this,"此书格式暂不可阅读，已有书籍数据保留",Toast.LENGTH_LONG).show();return;}
         if (!"txt".equals(book.format)) {
             disableAutoPage();
-            Intent intent = new Intent(this, DocumentReaderActivity.class);
+            Intent intent = new Intent(this, ("cbz".equals(book.format)||"cbr".equals(book.format))?ComicPreviewActivity.class:DocumentReaderActivity.class);
             intent.putExtra("bookId", book.id);
             startActivityForResult(intent, 1002);
             return;
@@ -1178,7 +1189,7 @@ public class MainActivity extends Activity {
                 menuFg, 14);
         smaller.setPadding(0, 0, 0, 0);
         smaller.setOnClickListener(v -> updateFontSize(-2f));
-        fontControls.addView(smaller, new LinearLayout.LayoutParams(dp(44), dp(42)));
+        fontControls.addView(smaller, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         Button larger = makeButton("A+");
         larger.setContentDescription("增大字号");
@@ -1187,9 +1198,9 @@ public class MainActivity extends Activity {
                 menuFg, 14);
         larger.setPadding(0, 0, 0, 0);
         larger.setOnClickListener(v -> updateFontSize(2f));
-        LinearLayout.LayoutParams largerLp = new LinearLayout.LayoutParams(dp(44), dp(42));
+        LinearLayout.LayoutParams largerLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         fontControls.addView(larger, largerLp);
-        readerTopBar.addView(fontControls, new LinearLayout.LayoutParams(0, dp(42), 1));
+        readerTopBar.addView(fontControls, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         ImageButton search = makeIconButton();
         search.setImageResource(R.drawable.ic_search);
@@ -1197,7 +1208,7 @@ public class MainActivity extends Activity {
         UiKit.styleIconButton(this, search, menuFg,
                 darkTheme ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 14);
         search.setOnClickListener(v -> openSearchPage());
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         searchLp.leftMargin = dp(4);
         readerTopBar.addView(search, searchLp);
 
@@ -1212,7 +1223,7 @@ public class MainActivity extends Activity {
             readerMenusOpen = true;
             showReader(book);
         });
-        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         themeLp.leftMargin = dp(4);
         readerTopBar.addView(theme, themeLp);
 
@@ -1226,7 +1237,7 @@ public class MainActivity extends Activity {
         });
         refreshKeepScreenOnButton();
         LinearLayout.LayoutParams keepScreenOnLp =
-                new LinearLayout.LayoutParams(dp(42), dp(42));
+                new LinearLayout.LayoutParams(dp(48), dp(48));
         keepScreenOnLp.leftMargin = dp(4);
         readerTopBar.addView(keepScreenOnButton, keepScreenOnLp);
 
@@ -1241,7 +1252,7 @@ public class MainActivity extends Activity {
             scheduleAutoPage();
         });
         refreshAutoPageButton();
-        LinearLayout.LayoutParams autoPageLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams autoPageLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         autoPageLp.leftMargin = dp(4);
         readerTopBar.addView(autoPageButton, autoPageLp);
 
@@ -1251,7 +1262,7 @@ public class MainActivity extends Activity {
                 darkTheme ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 14);
         settings.setContentDescription("阅读设置");
         settings.setOnClickListener(v -> openSettingsPage(SETTINGS_READING));
-        LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        LinearLayout.LayoutParams settingsLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         settingsLp.leftMargin = dp(4);
         readerTopBar.addView(settings, settingsLp);
 
@@ -1414,7 +1425,7 @@ public class MainActivity extends Activity {
         seekPercentage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         seekPercentage.setGravity(Gravity.CENTER_VERTICAL);
         seekPercentage.setSingleLine(true);
-        seekRow.addView(seekPercentage, new LinearLayout.LayoutParams(dp(58), dp(44)));
+        seekRow.addView(seekPercentage, new LinearLayout.LayoutParams(dp(58), dp(48)));
         seekBar = new SeekBar(this);
         seekBar.setContentDescription("阅读进度");
         UiKit.styleReaderSeekBar(this, seekBar, darkTheme);
@@ -1439,13 +1450,13 @@ public class MainActivity extends Activity {
                 loadCacheWindowAtProgress(seekBar.getProgress() / 1000f);
             }
         });
-        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0, dp(44), 1));
+        seekRow.addView(seekBar, new LinearLayout.LayoutParams(0, dp(48), 1));
         TextView end = new TextView(this);
         end.setText(R.string.percent_end);
         end.setTextColor(menuMuted);
         end.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         end.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        seekRow.addView(end, new LinearLayout.LayoutParams(dp(52), dp(44)));
+        seekRow.addView(end, new LinearLayout.LayoutParams(dp(52), dp(48)));
         seekPanel.addView(seekRow);
 
         readerBottomBar.addView(seekPanel);
@@ -1459,7 +1470,7 @@ public class MainActivity extends Activity {
         UiKit.styleIconButton(this, catalog, menuFg,
                 darkTheme ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 14);
         catalog.setOnClickListener(v -> openCatalogPage());
-        nav.addView(catalog, new LinearLayout.LayoutParams(dp(44), dp(46)));
+        nav.addView(catalog, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         ImageButton bookmark = makeIconButton();
         bookmark.setImageResource(R.drawable.ic_bookmark);
@@ -1467,7 +1478,7 @@ public class MainActivity extends Activity {
         UiKit.styleIconButton(this, bookmark, menuFg,
                 darkTheme ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 14);
         bookmark.setOnClickListener(v -> saveCurrentBookmark());
-        LinearLayout.LayoutParams bookmarkLp = new LinearLayout.LayoutParams(dp(44), dp(46));
+        LinearLayout.LayoutParams bookmarkLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         bookmarkLp.leftMargin = dp(4);
         nav.addView(bookmark, bookmarkLp);
 
@@ -1493,7 +1504,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < progressIcons.length; i++) {
             if (i == 2) {
                 progressControls.addView(progressButton,
-                        new LinearLayout.LayoutParams(0, dp(38), 1));
+                        new LinearLayout.LayoutParams(0, dp(48), 1));
             }
             ImageButton step = makeIconButton();
             step.setImageResource(progressIcons[i]);
@@ -1503,9 +1514,9 @@ public class MainActivity extends Activity {
             configureRepeatingProgressStep(step, progressSteps[i]);
             step.setVisibility(View.GONE);
             progressStepButtons.add(step);
-            progressControls.addView(step, new LinearLayout.LayoutParams(dp(36), dp(38)));
+            progressControls.addView(step, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
-        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(0, dp(48), 1);
         progressLp.leftMargin = dp(6);
         nav.addView(progressControls, progressLp);
         readerBottomBar.addView(nav);
@@ -1634,7 +1645,7 @@ public class MainActivity extends Activity {
         back.setContentDescription("返回阅读");
         UiKit.styleIconButton(this, back, text, variant, 14);
         back.setOnClickListener(v -> onBackPressed());
-        header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = new TextView(this);
         title.setText(shortBookTitle(book.title));
         title.setSingleLine(true);
@@ -1651,8 +1662,8 @@ public class MainActivity extends Activity {
         Button bookmarkTab = makeButton("书签");
         UiKit.styleButton(this, directoryTab, variant, accent, 14);
         UiKit.styleButton(this, bookmarkTab, Color.TRANSPARENT, text, 14);
-        tabs.addView(directoryTab, new LinearLayout.LayoutParams(0, dp(42), 1));
-        LinearLayout.LayoutParams bookmarkTabLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+        tabs.addView(directoryTab, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams bookmarkTabLp = new LinearLayout.LayoutParams(0, dp(48), 1);
         bookmarkTabLp.leftMargin = dp(4);
         tabs.addView(bookmarkTab, bookmarkTabLp);
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
@@ -1837,7 +1848,7 @@ public class MainActivity extends Activity {
         UiKit.styleIconButton(this, back, text, surface, 14);
         back.setContentDescription(settingsOpenedFromLibrary ? "返回书架" : "返回阅读");
         back.setOnClickListener(v -> onBackPressed());
-        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(44), dp(44),
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(48), dp(48),
                 Gravity.CENTER_VERTICAL | Gravity.START);
         navigation.addView(back, backLp);
 
@@ -1850,17 +1861,17 @@ public class MainActivity extends Activity {
         tabs.setBackground(UiKit.rounded(this, surface, 18));
         Button general = makeSettingsNavButton("常规", showGeneral, text, accent,
                 accentContainer);
-        tabs.addView(general, new LinearLayout.LayoutParams(dp(72), dp(36)));
+        tabs.addView(general, new LinearLayout.LayoutParams(dp(72), dp(48)));
 
         Button reading = makeSettingsNavButton("阅读", showReading, text, accent,
                 accentContainer);
-        LinearLayout.LayoutParams readingLp = new LinearLayout.LayoutParams(dp(72), dp(36));
+        LinearLayout.LayoutParams readingLp = new LinearLayout.LayoutParams(dp(72), dp(48));
         tabs.addView(reading, readingLp);
         Button sync = makeSettingsNavButton("同步", showSync, text, accent,
                 accentContainer);
-        tabs.addView(sync, new LinearLayout.LayoutParams(dp(72), dp(36)));
+        tabs.addView(sync, new LinearLayout.LayoutParams(dp(72), dp(48)));
         FrameLayout.LayoutParams tabsLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44),
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48),
                 Gravity.CENTER_VERTICAL | Gravity.END);
         navigation.addView(tabs, tabsLp);
         general.setOnClickListener(v -> {
@@ -1955,7 +1966,7 @@ public class MainActivity extends Activity {
             if (enabled) scheduleMissingTocGeneration();
         });
         settingsControl(toc).addView(tocToggle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         settingsContent.addView(toc, settingsSectionLayoutParams());
         settingsScroll.scrollTo(0, 0);
     }
@@ -2110,7 +2121,7 @@ public class MainActivity extends Activity {
             });
         });
         LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         refreshLp.topMargin = dp(10);
         statusCard.addView(refresh, refreshLp);
 
@@ -2119,7 +2130,7 @@ public class MainActivity extends Activity {
         UiKit.styleButton(this, devices, variant, text, 14);
         devices.setOnClickListener(v -> showSyncDevices(deviceInput.getText().toString()));
         devicesCard.addView(devices, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         if (currentBook != null) {
             Book targetBook = currentBook;
             Button removeProgress = makeButton("删除当前书籍的云端进度");
@@ -2162,7 +2173,7 @@ public class MainActivity extends Activity {
         status.setTextColor("已保存".equals(saveStatus) ? accent : muted);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         status.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(dp(72), dp(36));
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(dp(72), dp(48));
         statusLp.leftMargin = dp(8);
         heading.addView(status, statusLp);
         input.setTag(status);
@@ -2313,12 +2324,8 @@ public class MainActivity extends Activity {
     }
 
     private void styleSyncInput(EditText input, int text, int muted, int variant, int inputType) {
-        input.setTextColor(text);
-        input.setHintTextColor(muted);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         input.setInputType(inputType);
-        input.setBackground(UiKit.rounded(this, variant, 12));
-        input.setPadding(dp(12), 0, dp(12), 0);
+        UiKit.styleInput(this, input, text == UiKit.DARK_TEXT);
     }
 
     private void makeSettingsInputKeyboardAware(EditText input) {
@@ -2391,7 +2398,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams syncFieldLayoutParams() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         params.topMargin = dp(5);
         return params;
     }
@@ -2459,7 +2466,7 @@ public class MainActivity extends Activity {
         UiKit.styleButton(this, button, background, foreground, 14);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         params.topMargin = dp(6);
         parent.addView(button, params);
     }
@@ -2541,11 +2548,10 @@ public class MainActivity extends Activity {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         dialog.setContentView(new FrameLayout(this));
-        dialog.show();
+        AppDialogs.showCustom(dialog);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            AppDialogs.window(dialog);
         }
         SyncUiState state = syncCoordinator.state();
         if (state == null || !state.enabled) {
@@ -2584,7 +2590,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(20), dp(20), dp(14));
-        UiKit.styleCard(this, card, surface, 24, 12);
+        UiKit.styleCard(this, card, surface, UiKit.DIALOG_RADIUS, 8);
         TextView title = new TextView(this);
         UiKit.styleTitle(title, text, 19);
         title.setText("设备管理");
@@ -2626,10 +2632,10 @@ public class MainActivity extends Activity {
                 dark ? UiKit.DARK_ACCENT_CONTAINER : UiKit.LIGHT_ACCENT_CONTAINER, accent, 14);
         close.setOnClickListener(v -> dialog.dismiss());
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         closeLp.topMargin = dp(12);
         card.addView(close, closeLp);
-        dialog.setContentView(card);
+        AppDialogs.customContent(dialog,card);
     }
 
     private void addSyncDeviceRow(LinearLayout card, SyncDevice device, String currentId,
@@ -2644,7 +2650,7 @@ public class MainActivity extends Activity {
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        row.addView(name, new LinearLayout.LayoutParams(0, dp(44), 1));
+        row.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
         boolean local = device.deviceId.equals(currentId);
         if (local) {
             TextView localLabel = new TextView(this);
@@ -2652,7 +2658,7 @@ public class MainActivity extends Activity {
             localLabel.setTextColor(accent);
             localLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             localLabel.setGravity(Gravity.CENTER);
-            row.addView(localLabel, new LinearLayout.LayoutParams(dp(56), dp(40)));
+            row.addView(localLabel, new LinearLayout.LayoutParams(dp(56), dp(48)));
         } else if (!device.revoked) {
             Button remove = makeButton("删除");
             UiKit.styleButton(this, remove,
@@ -2663,7 +2669,7 @@ public class MainActivity extends Activity {
                     renderSyncDevicesDialog(dialog, syncCoordinator.cachedDevices(), false, null);
                 }
             }));
-            row.addView(remove, new LinearLayout.LayoutParams(dp(64), dp(40)));
+            row.addView(remove, new LinearLayout.LayoutParams(dp(64), dp(48)));
         }
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
@@ -2709,7 +2715,7 @@ public class MainActivity extends Activity {
                     switchDisabledTrackColor);
         });
         settingsControl(keepAwake).addView(keepToggle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         settingsContent.addView(keepAwake, settingsSectionLayoutParams());
 
         LinearLayout autoPage = createSettingsSection("自动翻页（秒）",
@@ -2779,7 +2785,7 @@ public class MainActivity extends Activity {
         spacingControl.setGravity(Gravity.CENTER_VERTICAL);
         spacingControl.setBackground(UiKit.rounded(this, surface, 14));
         LinearLayout.LayoutParams spacingValueLp = new LinearLayout.LayoutParams(
-                dp(44), ViewGroup.LayoutParams.MATCH_PARENT);
+                dp(48), ViewGroup.LayoutParams.MATCH_PARENT);
         spacingControl.addView(spacingValue, spacingValueLp);
         SeekBar spacingSeek = new SeekBar(this);
         int minSpacingPercent = Math.round(ReaderSettingsOptions.MIN_LINE_SPACING * 100f);
@@ -2799,7 +2805,7 @@ public class MainActivity extends Activity {
         spacingControl.addView(spacingSeek, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         settingsControl(lineSpacing).addView(spacingControl, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         settingsContent.addView(lineSpacing, settingsSectionLayoutParams());
         settingsScroll.scrollTo(0, 0);
     }
@@ -2815,18 +2821,17 @@ public class MainActivity extends Activity {
         details.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText(titleText);
-        UiKit.styleTitle(title, text, 13);
+        UiKit.styleTitle(title, text, 14);
         details.addView(title);
         TextView body = new TextView(this);
         body.setText(description);
         body.setTextColor(muted);
-        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        body.setMinLines(2);
-        body.setMaxLines(2);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        body.setLineSpacing(dp(2),1f);
         body.setPadding(0, dp(3), dp(6), 0);
         details.addView(body);
         section.addView(details, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         LinearLayout control = new LinearLayout(this);
         control.setOrientation(LinearLayout.VERTICAL);
@@ -2836,9 +2841,9 @@ public class MainActivity extends Activity {
                 isDarkTheme(appTheme()) ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT,
                 14, 0);
         section.addView(control, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         section.setTag(control);
-        return section;
+        section.setMinimumHeight(dp(88));return section;
     }
 
     private LinearLayout settingsControl(LinearLayout section) {
@@ -2847,7 +2852,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams settingsSectionLayoutParams() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
         return lp;
     }
@@ -2855,7 +2860,7 @@ public class MainActivity extends Activity {
     private Button makeSettingsToggleButton(boolean enabled, int text, int accent,
                                             int accentContainer, int surface) {
         Button button = makeButton("");
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         button.setGravity(Gravity.CENTER);
         button.setPadding(0, 0, 0, 0);
         styleSettingsToggleButton(button, enabled, text, accent, accentContainer, surface);
@@ -2908,24 +2913,24 @@ public class MainActivity extends Activity {
         LinearLayout row = null;
         for (int i = 0; i < labels.length; i++) {
             if (i % 3 == 0) {
-                row = new LinearLayout(this);
+                row = new AdaptiveRow(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(2), dp(2), dp(2), dp(2));
                 row.setBackground(UiKit.rounded(this, surface, 14));
                 if (i > 0) {
                     LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     rowLp.topMargin = dp(8);
                     group.addView(row, rowLp);
                 } else {
                     group.addView(row, new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
             }
             int value = values[i];
             boolean selected = value == selectedValue;
             Button button = makeButton(labels[i]);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             UiKit.styleButton(this, button, selected ? accentContainer : Color.TRANSPARENT,
                     selected ? accent : text, 14);
             buttons.add(button);
@@ -2938,7 +2943,7 @@ public class MainActivity extends Activity {
                             active ? accent : text, 14);
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
             if (i % 3 > 0) lp.leftMargin = dp(3);
             row.addView(button, lp);
         }
@@ -2958,7 +2963,7 @@ public class MainActivity extends Activity {
         }
         final int[] selectedPosition = {selectedIndex};
         Button selector = makeButton(labels[selectedIndex]);
-        selector.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        selector.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         selector.setGravity(Gravity.CENTER);
         selector.setIncludeFontPadding(false);
         selector.setPadding(0, 0, 0, 0);
@@ -2967,7 +2972,7 @@ public class MainActivity extends Activity {
             LinearLayout menu = new LinearLayout(this);
             menu.setOrientation(LinearLayout.VERTICAL);
             menu.setPadding(dp(2), dp(2), dp(2), dp(2));
-            int popupWidth = selector.getWidth() / 2;
+            int popupWidth = Math.min(getResources().getDisplayMetrics().widthPixels-dp(32),Math.max(selector.getWidth(),dp(200)));
             PopupWindow popup = new PopupWindow(menu, popupWidth,
                     ViewGroup.LayoutParams.WRAP_CONTENT, true);
             popup.setBackgroundDrawable(UiKit.rounded(this, surface, 14));
@@ -2985,7 +2990,7 @@ public class MainActivity extends Activity {
                 TextView label = new TextView(this);
                 label.setText(labels[i]);
                 label.setTextColor(text);
-                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 label.setGravity(Gravity.CENTER);
                 label.setIncludeFontPadding(false);
                 option.addView(label, new LinearLayout.LayoutParams(
@@ -3010,19 +3015,19 @@ public class MainActivity extends Activity {
                     popup.dismiss();
                 });
                 menu.addView(option, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
             }
-            popup.showAsDropDown(selector, (selector.getWidth() - popupWidth) / 2, 0);
+            popup.showAsDropDown(selector, 0, dp(4));
         });
         parent.addView(selector, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
     }
 
     private void addStepper(LinearLayout parent, String minusLabel, String plusLabel,
                             TextView valueView, boolean fontSizeControl,
                             Runnable onMinus, Runnable onPlus,
                             int text, int accent, int accentContainer, int surface) {
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row = new AdaptiveRow(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         View minus;
         if (fontSizeControl) {
@@ -3044,14 +3049,14 @@ public class MainActivity extends Activity {
             button.setOnClickListener(v -> onMinus.run());
             minus = button;
         }
-        row.addView(minus, new LinearLayout.LayoutParams(0, dp(40), 1));
+        row.addView(minus, new LinearLayout.LayoutParams(0, dp(48), 1));
 
         valueView.setGravity(Gravity.CENTER);
         valueView.setTextColor(accent);
-        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);valueView.setMinWidth(dp(48));
         valueView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         valueView.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(0, dp(48), 1);
         valueView.setBackground(UiKit.rounded(this, accentContainer, 14));
         row.addView(valueView, valueLp);
 
@@ -3075,9 +3080,9 @@ public class MainActivity extends Activity {
             button.setOnClickListener(v -> onPlus.run());
             plus = button;
         }
-        row.addView(plus, new LinearLayout.LayoutParams(0, dp(40), 1));
+        row.addView(plus, new LinearLayout.LayoutParams(0, dp(48), 1));
         parent.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private abstract static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
@@ -3191,7 +3196,7 @@ public class MainActivity extends Activity {
         continueFromStart.setOnClickListener(v -> continueSearchFromBeginning(
                 results, status, continueFromStart));
         root.addView(continueFromStart, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         ScrollView resultScroll = new ScrollView(this);
         resultScroll.addView(results);
         root.addView(resultScroll, new LinearLayout.LayoutParams(
@@ -4542,7 +4547,7 @@ public class MainActivity extends Activity {
         int height = readerBottomBar.getHeight();
         if (height > 0) return height;
         int seekHeight = seekPanel != null && seekPanel.getVisibility() == View.VISIBLE ? dp(86) : 0;
-        return seekHeight + dp(46) + dp(20);
+        return seekHeight + dp(56) + dp(20);
     }
 
     private void saveCurrentProgress() {
@@ -4576,6 +4581,7 @@ public class MainActivity extends Activity {
         button.setText(text);
         button.setAllCaps(false);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        UiKit.styleButton(this,button,Color.TRANSPARENT,textColor(appTheme()),UiKit.CONTROL_RADIUS);
         return button;
     }
 
@@ -4641,8 +4647,8 @@ public class MainActivity extends Activity {
 
     private ImageButton makeIconButton() {
         ImageButton button = new ImageButton(this);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        UiKit.styleIconButton(this,button,isDarkTheme(appTheme())?UiKit.DARK_TEXT:UiKit.LIGHT_TEXT,Color.TRANSPARENT,UiKit.CONTROL_RADIUS);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
         button.setColorFilter(isDarkTheme(appTheme()) ? UiKit.DARK_TEXT : UiKit.LIGHT_TEXT);
         return button;
     }

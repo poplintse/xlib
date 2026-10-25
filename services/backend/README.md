@@ -1,6 +1,6 @@
 # XLib Sync Server
 
-可独立部署的 XLib 阅读进度同步 API。实现以 [`contracts/openapi.yaml`](../../contracts/openapi.yaml) 和 [`docs/features/sync-server.md`](../../docs/features/sync-server.md) 的当前语义为准；服务只保存规范化邮箱、同步 Token、设备元数据和 TXT 的哈希/文件大小/阅读 offset，不接收原文件、书名、正文或本地路径。
+可独立部署的 XLib 阅读进度同步 API。实现以 [`contracts/openapi.yaml`](../../contracts/openapi.yaml) 和 [`docs/features/sync-server.md`](../../docs/features/sync-server.md) 的当前语义为准；服务保存规范化邮箱、同步 Token、设备元数据、原文件哈希/大小，以及 TXT 字节 offset 或 PDF/EPUB/CBZ/CBR/Kindle 类型化定位，不接收原文件、书名、正文或本地路径。
 
 ## 认证边界
 
@@ -10,7 +10,7 @@
 - 已有邮箱解密并返回完全相同的 Token；
 - 同一邮箱的所有设备共享该 Token；
 - Token 摘要用于 Bearer 校验，AES-256-GCM 密文用于同邮箱恢复，数据库不保存明文；
-- 除 `start-sync` 外的 `/v1` 客户端请求同时携带 `Authorization: Bearer <token>` 与 `X-Device-Id: <uuid>`。
+- 除 `start-sync` 外的 `/v1` 和 `/v2` 客户端请求同时携带 `Authorization: Bearer <token>` 与 `X-Device-Id: <uuid>`。
 
 仅凭邮箱即可恢复 Token 不是强身份认证，这是当前产品明确接受的简化风险。因此服务不保存 TXT 正文等敏感内容，`start-sync` 按 IP 和规范化邮箱限流，业务接口按 Token 与设备限流。
 
@@ -45,6 +45,8 @@ pnpm dev
 `TOKEN_ENCRYPTION_KEY` 必须是 base64 编码的 32 字节主密钥。丢失或错误更换该密钥会导致已有固定 Token 无法恢复；它必须只存在于 VPS 密钥配置和安全备份中，不能提交仓库。
 
 迁移必须用表所有者连接执行；API 的 `DATABASE_URL` 使用受限 `xlib_api` 账号。Docker Compose 会自动用 owner 账号迁移，再以 app 账号启动 API。
+
+类型化进度迁移依次为 003（PDF/EPUB）、004（漫画）、005（Kindle）；不编辑已经执行的迁移。Kindle 对已有 profile/textHash/textLength 不兼容的候选先于时间裁决拒绝，不能按百分比转换。`make test-backend-postgres` 使用自动销毁的本机隔离 PostgreSQL 17，验证旧行/受限权限、非法 JSON/NULL、冲突和删除。通过本地测试不表示生产已部署，部署/迁移仍需单独授权。
 
 旧的密码/会话模型与固定 Token 模型不兼容。迁移会主动检测并拒绝在旧实验 schema 上静默启动，不会自动删除旧数据；如曾运行旧版本，必须先备份，再显式迁移或重建该未发布环境。
 

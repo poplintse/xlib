@@ -1,6 +1,6 @@
 # XLib Sync API
 
-0.14.1 漫画/Kindle 定位为[拟议扩展](architecture/0.14.1-ebook-formats.md)，尚未进入 OpenAPI 或服务实现。下面支持列表仍以现行 TXT/PDF/EPUB 为准，实施时须协同更新契约、Backend PostgreSQL、客户端和测试。
+0.14.1 的 CBZ/CBR 和 Kindle 定位已扩展到 OpenAPI 和 Backend 源码，未部署。Kindle 的参考正文算法、两端宿主与真实隔离 PostgreSQL 的测试见 [实施记录](product/plans/0.14.1-kindle-implementation.md)；六原包真正 Android↔iOS 五阶段接续已[通过](product/plans/0.14.1-kindle-cross-client-validation.md)，不是以两个 iOS 会话代替双端验证。真机与整版发布验收仍独立保留。
 
 [OpenAPI](../contracts/openapi.yaml) 是当前 HTTP 契约；基础路径 `/v1`。业务定义见 [进度同步](product/capabilities/progress-sync.md)、[同步身份](product/capabilities/sync-identity.md) 和 [单书云端删除](product/capabilities/cloud-data-control.md)。
 
@@ -19,7 +19,7 @@
 
 ## 阅读进度契约
 
-TXT 继续使用 v1 字节进度；PDF/EPUB 使用下文 v2 类型化定位协议。两种协议隔离存储，客户端不把页码或内容锚点伪装成字节 offset。只上传当前活动书的进度，不同步正文、书签、选区或密码。Android/iOS 与隔离 PostgreSQL 的 HTTPS 双向互通已验证；服务尚未部署，证据见 [0.13 开发验证记录](product/plans/0.13.0-validation.md)。
+TXT 继续使用 v1 字节进度；PDF/EPUB/CBZ/CBR/Kindle 使用下文 v2 类型化定位协议。两种协议隔离存储，客户端不把页码或内容锚点伪装成字节 offset。只上传当前活动书的进度，不同步正文、书签、选区或密码。跨端接续和部署状态分别记录，不从 Schema 支持推断客户端已验收。
 
 - 书籍由完整文件 SHA-256 的小写 64 位十六进制哈希与文件大小标识；不上传正文、书名或路径。
 - `offset` 是原始字节位置，范围为 0 到 fileSize，fileSize 必须大于 0；显示进度为二者比值。
@@ -51,7 +51,23 @@ bookHash 必须是小写 64 位十六进制，fileSize 路径参数为无前导�
 ## 多格式进度 v2（0.13 开发）
 
 - 继续使用现有 v1 身份和设备认证；新增 GET /v2/progress/{bookHash}/{fileSize}、POST /v2/progress/sync、DELETE /v2/progress/{bookHash}/{fileSize}。GET 只读取指定文件，缺失返回 items=[]；POST 接收 1–100 个不重复文件身份，携带 locator 和 readAtMs，不接受正文、标题、密码或书签。完整字段以 OpenAPI 为准。
-- PDF/EPUB locator v1 与本地位置合同一致；服务端从 locator 派生提示用进度。格式或定位版本未知、越界、重复身份及多余字段拒绝；客户端必须额外核对源文件和实际页面/正文结构。
+- PDF/EPUB locator v1 及旧进度公式保持不变；v2 同时接受下述 CBZ/CBR 和 Kindle 定位。服务端从 locator 派生提示用进度。格式、定位版本或 profile 未知、越界、重复身份及多余字段拒绝；客户端必须额外核对源文件和实际页面/正文结构。
 - 数据使用 PostgreSQL document_progress，与 TXT reading_progress 隔离；旧 GET /v1/progress 不返回 PDF/EPUB。旧 v1 TXT 读写保持兼容。新旧协议共享身份限额 10000 条及身份锁、时间优先和设备 UID 同时间裁决；超前五分钟的时间仍调整为服务端当前时间。
 - 两个版本的单书 DELETE 都按认证身份及 SHA-256+fileSize 删除该文件在协议命名空间中的进度，幂等 204；不删除其他书或本地文件。客户端仍须串行上传/删除，并在删除成功后暂停本次阅读会话的上传。
-- 迁移 003_document_progress.sql 由数据库 owner 执行，API 使用受限角色。尚未部署；跨端和设备验收状态单独记录。
+- 迁移由数据库 owner 执行，API 使用受限角色。003 保持原样，新增 004_comic_progress.sql 扩展漫画约束并保留旧记录；迁移脚本显式授予应用角色 document_progress 的 DML 权限。尚未部署；跨端和设备验收状态单独记录。
+
+### 第一批漫画 locator v1
+
+CBZ/CBR 共用严格字段：`format`（cbz/cbr）、`version: 1`、`profile: comic-order-v1`、`manifestHash`、`pageKey`、`page`、`pageCount`、`y`。两个哈希均为小写 64 位十六进制。pageCount 为 1–10000 整数，page 为从 0 起且小于 pageCount 的整数；y 为 0–1 的自然顶部纵向锚点，按十进制半上取整到六位小数。服务端写入和读取均规范化 y；不接受路径、页文件名或其他未知字段。
+
+进度为 `(page + 1) / pageCount`，不受 y 影响；单页为 100%，第一页不承诺 0%，不因此制造阅读事件。PDF 仍为 `(page + y) / pageCount`，EPUB 仍为原有 spine/正文公式。
+
+同一 SHA-256+fileSize 的已有状态和候选必须匹配 format/version/profile/manifestHash/pageCount；相同 page 还须匹配 pageKey，不同 page 不要求 pageKey 相同。不匹配时无论阅读时间新旧，返回 422 `VALIDATION_FAILED`，整批回滚；匹配后再按既有时间与设备 UID 裁决。后端不持有页面清单，无法证明不同页 pageKey 的真实对应关系，客户端应用前必须核对本地清单。未知或不可应用的定位保留本地位置和时间，不回退为 PDF/EPUB/TXT。
+
+### Kindle locator v1
+
+严格字段为 `format: kindle`、`version: 1`、`profile: kindle-text-v1`、`textHash`、`textOffset`、`textLength`；不接受屏幕页码、转换文件路径或未知字段。textHash 是规范正文 UTF-8 的 SHA-256 小写 64 位十六进制，textLength 为 1–2147483647 整数 UTF-16 长度，textOffset 为 0–textLength 的整数。服务端提示进度为 `textOffset / textLength`；客户端另行验证实际正文和字素边界。
+
+已有状态和候选必须匹配 format/version/profile/textHash/textLength，不匹配先于时间裁决返回 422，整批回滚；不按百分比猜位置。参考规范及源文跨度映射见 [kindle-text-v1](architecture/kindle-text-v1.md)。MOBI6/KF8/混合模式由同源核心选择，不伪装为 EPUB。
+
+迁移由 owner 执行新增 `005_kindle_progress.sql`，保留 003/004、既有行和受限应用角色权限；API 不使用 owner。已完成 004→005 与真实 HTTPS/PG17 回归，不代表已部署。

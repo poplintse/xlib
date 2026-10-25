@@ -75,6 +75,17 @@ struct XLibReaderApp: App {
                                 }
                             }
                         }
+                        if scenario == "kindle",let encoded = ProcessInfo.processInfo.environment["XLIB_UI_KINDLE"],let bytes = Data(base64Encoded:encoded) {
+                            let file = root.appending(path:"Kindle验收.mobi")
+                            try bytes.write(to:file)
+                            _ = try await store.importBook(from:file)
+                        }
+                        if scenario == "comics", let encoded = ProcessInfo.processInfo.environment["XLIB_UI_COMIC"], let bytes = Data(base64Encoded: encoded) {
+                            let suffix = ProcessInfo.processInfo.environment["XLIB_UI_COMIC_EXTENSION"] == "cbr" ? "cbr" : "cbz"
+                            let file = root.appending(path: "漫画验收.\(suffix)")
+                            try bytes.write(to: file)
+                            _ = try await store.importBook(from: file)
+                        }
                         if scenario == "library" {
                             try await store.saveProgress(bookID: book.id, offset: 3, updatedAt: Date(timeIntervalSince1970: 1_700_000_000))
                             _ = try await store.addBookmark(bookID: book.id, offset: 3, excerpt: "保留至确认删除")

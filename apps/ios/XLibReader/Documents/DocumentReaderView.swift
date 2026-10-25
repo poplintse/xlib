@@ -56,7 +56,7 @@ struct DocumentReaderView: View {
                         Button("PDF 裁边", systemImage: "crop") { sheet = .pdfCrop }
                             .accessibilityIdentifier("document.pdfCrop")
                     }
-                    if model.epub != nil {
+                    if model.reflowDocument != nil {
                         Button("目录") { sheet = .contents }
                         Button("排版") { sheet = .preferences }
                     }
@@ -76,7 +76,7 @@ struct DocumentReaderView: View {
             else if !model.needsPassword {
                 if let pdf = model.pdf {
                     PDFReadingSurface(document:pdf,model:model)
-                } else if let epub = model.epub {
+                } else if let epub = model.reflowDocument {
                     EPUBReadingSurface(document:epub,model:model,settings:settings.settings,link:{ handleLink($0,model:model) })
                 }
             } else { ContentUnavailableView("需要打开密码",systemImage:"lock.doc",description:Text("密码仅用于本次阅读，关闭后需要重新输入")) }
@@ -91,11 +91,11 @@ struct DocumentReaderView: View {
             }
             if model.temporary { Button("返回正式阅读位置") { model.returnToFormal() }.padding(8) }
             HStack {
-                Button(model.pdf != nil ? "上一页" : "上一章") { model.moveUnit(-1) }.disabled(!model.canNavigate || model.current?.unit == 0)
+                Button(model.pdf != nil ? "上一页" : "上一章") { model.moveUnit(-1) }.disabled(!model.canNavigate || model.currentUnit == 0)
                 Spacer()
                 if let current = model.current { Text(model.description(current)).font(.caption).lineLimit(2).multilineTextAlignment(.center).accessibilityIdentifier("document.position") }
                 Spacer()
-                Button(model.pdf != nil ? "下一页" : "下一章") { model.moveUnit(1) }.disabled(!model.canNavigate || model.current?.unit == model.count - 1)
+                Button(model.pdf != nil ? "下一页" : "下一章") { model.moveUnit(1) }.disabled(!model.canNavigate || model.currentUnit == model.count - 1)
             }.padding(10)
             if model.pdf != nil {
                 HStack { TextField("页码",text:$jumpPage).keyboardType(.numberPad).textFieldStyle(.roundedBorder).frame(width:90)
@@ -115,9 +115,9 @@ struct DocumentReaderView: View {
                     case .search: search(model)
                     case .bookmarks: bookmarks(model)
                     case .contents:
-                        List(Array((model.epub?.toc ?? []).enumerated()),id:\.offset) { _, entry in
-                            Button(entry.title) { if let epub = model.epub { model.navigate(epub.locator(chapter:entry.chapter,offset:entry.offset)); sheet = nil } }
-                        }.overlay { if model.epub?.toc.isEmpty == true { ContentUnavailableView("此书没有有效内置目录",systemImage:"list.bullet") } }.navigationTitle("目录")
+                        List(Array((model.reflowDocument?.toc ?? []).enumerated()),id:\.offset) { _, entry in
+                            Button(entry.title) { if let epub = model.reflowDocument { model.navigate(epub.locator(chapter:entry.chapter,offset:entry.offset)); sheet = nil } }
+                        }.overlay { if model.reflowDocument?.toc.isEmpty == true { ContentUnavailableView("此书没有有效内置目录",systemImage:"list.bullet") } }.navigationTitle("目录")
                     case .preferences: preferences
                     case .pdfCrop: PDFCropControls(model: model)
                     }
@@ -192,7 +192,7 @@ struct DocumentReaderView: View {
         }.navigationTitle("EPUB 排版")
     }
     private func handleLink(_ url: URL, model: DocumentReaderModel) {
-        if url.scheme == "xlib-book", let epub = model.epub {
+        if url.scheme == "xlib-book", let epub = model.reflowDocument {
             let path = String(url.path.dropFirst())
             guard let i = epub.chapters.firstIndex(where:{$0.resource == path}) else {model.error = "链接目标不在支持的正文范围内";return}
             let fragment = URLComponents(url:url,resolvingAgainstBaseURL:false)?.fragment

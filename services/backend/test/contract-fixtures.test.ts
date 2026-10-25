@@ -25,6 +25,24 @@ function validate(schema: string, value: unknown) {
   });
   expect(result.status, result.stderr).toBe(0);
 }
+function validateCases(cases: { id: string; schema: string; value: unknown; valid: boolean }[]) {
+  // Load/audit OpenAPI once, rather than spawning Ruby for every vector. Keep
+  // all negative cases and fail if the validator itself cannot run.
+  const result = spawnSync("ruby", ["-r", fileURLToPath(new URL("../../../scripts/contract-schema.rb", import.meta.url)),
+    "-e", `validator = ContractSchema.new
+puts JSON.generate(JSON.parse(STDIN.read).map do |item|
+  begin
+    validator.validate(item.fetch("schema"), item.fetch("value"))
+    true
+  rescue RuntimeError
+    false
+  end
+end)`], { input: JSON.stringify(cases), encoding: "utf8" });
+  expect(result.status, result.stderr).toBe(0);
+  const actual = JSON.parse(result.stdout) as boolean[];
+  expect(actual).toHaveLength(cases.length);
+  cases.forEach((item, index) => expect(actual[index], item.id).toBe(item.valid));
+}
 afterEach(() => vi.restoreAllMocks());
 
 it("uses the shared time-priority behavior scenarios", () => {
@@ -57,6 +75,25 @@ it("validates golden requests with the actual backend schemas", () => {
     expect(progressSyncSchema.safeParse({ items }).success).toBe(false);
   }
 });
+it("validates shared comic locator vectors against OpenAPI and the backend", () => {
+  const vectors = fixture<{ base: Record<string, unknown>;
+    validOverrides: { overrides: Record<string, unknown> }[];
+    invalidOverrides: { id: string; overrides: Record<string, unknown>; schemaInvalid: boolean }[];
+  }>("comic-locators");
+  const cases: Parameters<typeof validateCases>[0] = [];
+  for (const vector of vectors.validOverrides) {
+    const locator = { ...vectors.base, ...vector.overrides };
+    cases.push({ id: "valid comic locator", schema: "ComicLocator", value: locator, valid: true },
+      { id: "valid document locator", schema: "DocumentLocator", value: locator, valid: true });
+    const request = { items: [{ bookHash: "a".repeat(64), fileSize: 100, locator, readAtMs: 10 }] };
+    cases.push({ id: "valid comic request", schema: "DocumentProgressSyncRequest", value: request, valid: true });
+    expect(documentSyncSchema.safeParse(request).success).toBe(true);
+  }
+  for (const vector of vectors.invalidOverrides.filter(value => value.schemaInvalid)) {
+    cases.push({ id: vector.id, schema: "DocumentLocator", value: { ...vectors.base, ...vector.overrides }, valid: false });
+  }
+  validateCases(cases);
+});
 it("validates actual HTTP response envelopes against OpenAPI", async () => {
   const app = await buildApp(testConfig("postgresql://invalid:invalid@127.0.0.1:1/invalid"));
   try {
@@ -73,6 +110,42 @@ it("validates actual HTTP response envelopes against OpenAPI", async () => {
     expect(sync).toHaveBeenCalled();
     validate("ProgressSyncResponse", response.json());
     expect(response.json()).toEqual(wire.ProgressSyncResponse);
+  } finally { await app.close(); }
+});
+
+it("validates Kindle vectors through OpenAPI, runtime schemas and the HTTP boundary", async () => {
+  const vectors = fixture<{ base: Record<string, unknown>;
+    validOverrides: { id: string; overrides: Record<string, unknown>; progress: number }[];
+    invalidOverrides: { id: string; overrides: Record<string, unknown>; schemaInvalid?: boolean }[] }>("kindle-locators");
+  const cases: Parameters<typeof validateCases>[0] = [];
+  const app = await buildApp(testConfig("postgresql://invalid:invalid@127.0.0.1:1/invalid"));
+  const auth = { userId: "1", userPublicId: "user", deviceDbId: "2", deviceId: wire.StartSyncRequest.device.deviceId,
+    deviceName: "Kindle device", platform: "ios" as const };
+  try {
+    vi.spyOn(AuthService.prototype, "authenticate").mockResolvedValue(auth);
+    const sync = vi.spyOn(DocumentProgressService.prototype, "sync").mockImplementation((_auth, input) => Promise.resolve({
+      serverTimeMs: 1000, results: input.items.map(item => ({ decision: "accepted", timeAdjusted: false, state: {
+        ...item, progress: item.locator.format === "kindle" ? item.locator.textOffset / item.locator.textLength : 0,
+        version: "1", device: { deviceId: auth.deviceId, deviceName: auth.deviceName, platform: auth.platform },
+      } })),
+    }));
+    for (const vector of [...vectors.validOverrides.map(v => ({ ...v, valid: true, schemaValid: true })),
+      ...vectors.invalidOverrides.map(v => ({ ...v, valid: false, schemaValid: v.schemaInvalid === false }))]) {
+      const locator = { ...vectors.base, ...vector.overrides };
+      const payload = { items: [{ bookHash: "a".repeat(64), fileSize: 100, locator, readAtMs: 1000 }] };
+      // OpenAPI 3.0 cannot express offset <= another property's length. The
+      // runtime schema, HTTP route and PostgreSQL CHECK must still reject it.
+      cases.push({ id: vector.id, schema: "KindleLocator", value: locator, valid: vector.schemaValid },
+        { id: vector.id, schema: "DocumentLocator", value: locator, valid: vector.schemaValid },
+        { id: vector.id, schema: "DocumentProgressSyncRequest", value: payload, valid: vector.schemaValid });
+      expect(documentSyncSchema.safeParse(payload).success, vector.id).toBe(vector.valid);
+      const response = await app.inject({ method: "POST", url: "/v2/progress/sync", payload });
+      expect(response.statusCode, vector.id).toBe(vector.valid ? 200 : 422);
+      if (vector.valid) validate("DocumentProgressState", response.json<{ results: { state: unknown }[] }>().results[0]?.state);
+      else validate("ErrorEnvelope", response.json());
+    }
+    expect(sync).toHaveBeenCalledTimes(vectors.validOverrides.length);
+    validateCases(cases);
   } finally { await app.close(); }
 });
 
@@ -95,5 +168,36 @@ it("validates actual typed progress routes and rejects unsupported versions befo
     const invalid = { items: [{ ...candidate, locator: { ...candidate.locator, version: 2 } }] };
     expect((await app.inject({ method: "POST", url: "/v2/progress/sync", payload: invalid })).statusCode).toBe(422);
     expect(sync).toHaveBeenCalledTimes(1);
+  } finally { await app.close(); }
+});
+
+it("normalizes comic uploads at the HTTP boundary and rejects unknown fields/profile without storage", async () => {
+  const { base } = fixture<{ base: Record<string, unknown> }>("comic-locators");
+  const app = await buildApp(testConfig("postgresql://invalid:invalid@127.0.0.1:1/invalid"));
+  const auth = { userId: "1", userPublicId: "user", deviceDbId: "2", deviceId: wire.StartSyncRequest.device.deviceId,
+    deviceName: "Comic device", platform: "ios" as const };
+  try {
+    vi.spyOn(AuthService.prototype, "authenticate").mockResolvedValue(auth);
+    const sync = vi.spyOn(DocumentProgressService.prototype, "sync").mockImplementation((_auth, input) => Promise.resolve({
+      serverTimeMs: 1000, results: input.items.map(item => ({ decision: "accepted", timeAdjusted: false, state: {
+        ...item, progress: 1 / 3, version: "1", device: { deviceId: auth.deviceId, deviceName: auth.deviceName, platform: auth.platform },
+      } })),
+    }));
+    for (const format of ["cbz", "cbr"]) {
+      const item = { bookHash: "a".repeat(64), fileSize: 100, locator: { ...base, format, y: .5000005 }, readAtMs: 1000 };
+      const response = await app.inject({ method: "POST", url: "/v2/progress/sync", payload: { items: [item] } });
+      expect(response.statusCode).toBe(200);
+      expect(sync).toHaveBeenLastCalledWith(auth, expect.objectContaining({ items: [expect.objectContaining({ locator: { ...base, format, y: .500001 } })] }));
+      validate("DocumentProgressState", response.json<{ results: { state: unknown }[] }>().results[0]?.state);
+    }
+    for (const overrides of [{ profile: "comic-order-v2" }, { path: "pages/1.jpg" }, { version: 2 }, { manifestHash: "A".repeat(64) }, { page: 3 }]) {
+      const response = await app.inject({ method: "POST", url: "/v2/progress/sync", payload: { items: [{
+        bookHash: "a".repeat(64), fileSize: 100, locator: { ...base, ...overrides }, readAtMs: 1000,
+      }] } });
+      expect(response.statusCode).toBe(422);
+      expect(response.json<{ error: { code: string } }>().error.code).toBe("VALIDATION_FAILED");
+      validate("ErrorEnvelope", response.json());
+    }
+    expect(sync).toHaveBeenCalledTimes(2);
   } finally { await app.close(); }
 });

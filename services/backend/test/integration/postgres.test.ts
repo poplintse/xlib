@@ -9,7 +9,7 @@ import { ProgressRepository } from "../../src/progress-repository.js";
 import { effectiveCandidate } from "../../src/arbitration.js";
 import { Database } from "../../src/database.js";
 import { ProgressService } from "../../src/progress-service.js";
-import { DocumentProgressService } from "../../src/document-progress.js";
+import { DocumentProgressService, documentSyncSchema } from "../../src/document-progress.js";
 import { testConfig } from "../config-fixture.js";
 
 const { Client } = pg;
@@ -96,6 +96,141 @@ integration("PostgreSQL service integration", () => {
       await admin.query(`drop schema ${schema} cascade`);
       await admin.end();
     }
+  });
+
+  it("upgrades 003 to 004 without changing existing TXT/PDF/EPUB rows or grants", async () => {
+    const auth = await newIdentity("comic-migration");
+    const service = new DocumentProgressService(database);
+    await progressService.sync(auth, { items: [{ bookHash: "1".repeat(64), fileSize: 100, offset: 25, readAtMs: 1000 }] });
+    await service.sync(auth, { items: [
+      { bookHash: "2".repeat(64), fileSize: 200, locator: { format: "pdf", version: 1, page: 1, pageCount: 2, y: .5 }, readAtMs: 2000 },
+      { bookHash: "3".repeat(64), fileSize: 300, locator: { format: "epub", version: 1, resource: "a.xhtml", spineIndex: 0, spineCount: 2, textOffset: 2, textLength: 4 }, readAtMs: 3000 },
+    ] });
+    const snapshot = async () => ({
+      txt: (await admin.query("select * from reading_progress order by id")).rows,
+      documents: (await admin.query("select * from document_progress order by user_id,book_hash,file_size")).rows,
+      grants: (await admin.query("select grantee,privilege_type from information_schema.role_table_grants where table_schema=$1 and table_name='document_progress' order by grantee,privilege_type", [schema])).rows,
+    });
+    const before = await snapshot();
+    const migration = await readFile(resolve(process.cwd(), "migrations/004_comic_progress.sql"), "utf8");
+    await admin.query("begin");
+    try {
+      await admin.query(migration);
+      await admin.query("commit");
+    } catch (error) { await admin.query("rollback"); throw error; }
+    expect(await snapshot()).toEqual(before);
+    expect((await service.get(auth, { bookHash: "2".repeat(64), fileSize: 200 })).items[0]?.progress).toBe(.75);
+    expect((await service.get(auth, { bookHash: "3".repeat(64), fileSize: 300 })).items[0]?.progress).toBe(.25);
+    // Migration execution belongs to the owner, never the application role.
+    await expect(database.pool.query("alter table document_progress drop constraint document_progress_locator_check"))
+      .rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("upgrades 004 to 005 without altering existing rows/grants, then validates Kindle as restricted role", async () => {
+    const auth = await newIdentity("kindle-migration"),service = new DocumentProgressService(database);
+    const snapshot = async () => ({
+      rows:(await admin.query("select * from document_progress order by user_id,book_hash,file_size")).rows,
+      grants:(await admin.query("select grantee,privilege_type from information_schema.role_table_grants where table_schema=$1 and table_name='document_progress' order by grantee,privilege_type",[schema])).rows,
+    });
+    const before = await snapshot();
+    await admin.query("begin");
+    try {
+      await admin.query(await readFile(resolve(process.cwd(),"migrations/005_kindle_progress.sql"),"utf8"));
+      await admin.query("commit");
+    } catch(error) {await admin.query("rollback");throw error;}
+    expect(await snapshot()).toEqual(before);
+    const vectors = JSON.parse(await readFile(new URL("../../../../contracts/fixtures/kindle-locators.json",import.meta.url),"utf8")) as {base:Record<string,unknown>;invalidOverrides:{overrides:Record<string,unknown>}[]};
+    const item = {bookHash:"9".repeat(64),fileSize:200,locator:vectors.base,readAtMs:1000};
+    const write = (locator:unknown) => database.pool.query(`insert into document_progress(user_id,book_hash,file_size,locator,read_at,device_id,device_uid_order) values($1,decode($2,'hex'),201,$3,to_timestamp(1),$4,$5)`,[auth.userId,item.bookHash,JSON.stringify(locator),auth.deviceDbId,auth.deviceId]);
+    for (const vector of vectors.invalidOverrides) await expect(write({...vectors.base,...vector.overrides})).rejects.toMatchObject({code:"23514"});
+    for (const field of Object.keys(vectors.base)) {
+      const missing = {...vectors.base};delete missing[field];
+      await expect(write(missing)).rejects.toMatchObject({code:"23514"});
+      await expect(write({...vectors.base,[field]:null})).rejects.toMatchObject({code:"23514"});
+    }
+    await service.sync(auth,documentSyncSchema.parse({items:[item]}));
+    expect((await service.get(auth,item)).items[0]?.locator).toEqual(item.locator);
+    for (const readAtMs of [500,2000]) for (const change of [{textHash:"b".repeat(64)},{textLength:41}]) {
+      await expect(service.sync(auth,documentSyncSchema.parse({items:[{...item,readAtMs,locator:{...item.locator,...change}}]}))).rejects.toMatchObject({code:"VALIDATION_FAILED"});
+    }
+    expect((await service.get(auth,item)).items[0]?.readAtMs).toBe(1000);
+    const changed = {...item,readAtMs:2000,locator:{...item.locator,textOffset:20}};
+    const result = await service.sync(auth,documentSyncSchema.parse({items:[changed]}));
+    expect(result.results[0]?.state.progress).toBe(.5);
+    expect((await progressService.list(auth)).items).toHaveLength(0);
+    await progressService.deleteBook(auth,item);
+    expect((await service.get(auth,item)).items).toHaveLength(0);
+  });
+
+  it("persists CBZ/CBR as the restricted role and enforces strict comic database constraints", async () => {
+    const auth = await newIdentity("comic-constraints");
+    const service = new DocumentProgressService(database);
+    const base = { format: "cbz", version: 1, profile: "comic-order-v1", manifestHash: "a".repeat(64),
+      pageKey: "b".repeat(64), page: 0, pageCount: 3, y: 0 };
+    const write = (locator: unknown) => database.pool.query(`insert into document_progress
+      (user_id,book_hash,file_size,locator,read_at,device_id,device_uid_order)
+      values($1,decode($2,'hex'),100,$3,to_timestamp(1),$4,$5)`,
+    [auth.userId, "a".repeat(64), locator, auth.deviceDbId, auth.deviceId]);
+    const vectors = JSON.parse(await readFile(new URL("../../../../contracts/fixtures/comic-locators.json", import.meta.url), "utf8")) as {
+      invalidOverrides: { overrides: Record<string, unknown> }[];
+    };
+    const invalid: unknown[] = [null, [], "bad", {}, ...vectors.invalidOverrides.map(vector => ({ ...base, ...vector.overrides })),
+      { ...base, version: "1" }, { ...base, y: .1234567 }];
+    for (const field of Object.keys(base)) {
+      const missing: Record<string, unknown> = { ...base };
+      delete missing[field];
+      invalid.push(missing);
+      invalid.push({ ...base, [field]: null });
+    }
+    for (const locator of invalid) {
+      if (locator === null) await expect(write(locator)).rejects.toMatchObject({ code: "23502" });
+      else await expect(write(JSON.stringify(locator))).rejects.toMatchObject({ code: "23514" });
+    }
+    for (const format of ["cbz", "cbr"]) {
+      const item = { bookHash: (format === "cbz" ? "c" : "d").repeat(64), fileSize: 100,
+        locator: { ...base, format, y: .5000005 }, readAtMs: 1000 };
+      const result = await service.sync(auth, documentSyncSchema.parse({ items: [item] }));
+      expect(result.results[0]?.state.locator).toMatchObject({ format, y: .500001 });
+      expect((await service.get(auth, item)).items[0]?.progress).toBe(1 / 3);
+      expect((await service.get(auth, item)).items[0]?.locator).toMatchObject({ y: .500001 });
+    }
+    expect((await progressService.list(auth)).items).toHaveLength(0);
+  });
+
+  it("rejects incompatible comic manifests before time arbitration and rolls back the batch", async () => {
+    const auth = await newIdentity("comic-conflict");
+    const other = await newIdentity("comic-conflict");
+    const outsider = await newIdentity("comic-outsider");
+    const service = new DocumentProgressService(database);
+    const item = { bookHash: "e".repeat(64), fileSize: 100, locator: {
+      format: "cbz", version: 1, profile: "comic-order-v1", manifestHash: "a".repeat(64),
+      pageKey: "b".repeat(64), page: 0, pageCount: 3, y: 0 }, readAtMs: 1000 };
+    const sync = (items: unknown[], requester = auth) => service.sync(requester, documentSyncSchema.parse({ items }));
+    await sync([item]);
+    const before = await service.get(auth, item);
+    for (const readAtMs of [500, 2000]) {
+      for (const overrides of [{ format: "cbr" }, { manifestHash: "c".repeat(64) }, { pageCount: 4 }, { pageKey: "c".repeat(64) }]) {
+        const sibling = { ...item, bookHash: "f".repeat(64) };
+        await expect(sync([sibling, { ...item, locator: { ...item.locator, ...overrides }, readAtMs }]))
+          .rejects.toMatchObject({ statusCode: 422, code: "VALIDATION_FAILED" });
+        expect((await service.get(auth, sibling)).items).toEqual([]);
+        expect((await service.get(auth, item)).items).toEqual(before.items);
+      }
+    }
+    const next = { ...item, locator: { ...item.locator, page: 1, pageKey: "c".repeat(64) }, readAtMs: 2000 };
+    expect((await sync([next], other)).results[0]?.decision).toBe("accepted");
+    expect((await sync([next], other)).results[0]?.decision).toBe("unchanged");
+    expect((await sync([item])).results[0]?.decision).toBe("server_kept");
+    const reread = { ...item, readAtMs: 3000 };
+    expect((await sync([reread])).results[0]?.state.progress).toBe(1 / 3);
+    const tied = { ...next, readAtMs: 4000 };
+    await Promise.all([sync([tied]), sync([tied], other)]);
+    expect((await service.get(auth, item)).items[0]?.device.deviceId).toBe([auth.deviceId, other.deviceId].sort().at(-1));
+    expect((await service.get(outsider, item)).items).toEqual([]);
+    await progressService.deleteBook(auth, item);
+    await progressService.deleteBook(auth, item);
+    expect((await service.get(other, item)).items).toEqual([]);
+    expect((await sync([{ ...item, locator: { ...item.locator, manifestHash: "c".repeat(64) } }])).results[0]?.decision).toBe("accepted");
   });
 
   it("isolates typed formats from TXT v1, arbitrates newer rereading and deletes by exact source identity", async () => {

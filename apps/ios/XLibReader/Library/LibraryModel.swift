@@ -9,9 +9,11 @@ final class LibraryModel {
     private(set) var booksWithTOC = Set<UUID>()
     private(set) var tocBusyBookIDs = Set<UUID>()
     var isLoading = false
+    private(set) var isImporting = false
     var errorMessage: String?
     private let store: LibraryStore
     private let tocService = TocService()
+    private var importTask: Task<Book, Error>?
 
     init(store: LibraryStore) { self.store = store }
 
@@ -25,17 +27,27 @@ final class LibraryModel {
     }
 
     func importBook(from url: URL) async {
-        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Import book")
+        guard !isImporting else { return }
+        isImporting = true
+        let store = store
+        let task = Task { try await store.importBook(from: url) }
+        importTask = task
+        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Import book") { task.cancel() }
         defer {
+            importTask = nil; isImporting = false
             if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
         }
         isLoading = true
         defer { isLoading = false }
         do {
-            _ = try await store.importBook(from: url)
+            _ = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             try await reloadLibraryState()
+        } catch is CancellationError {
+            // User cancellation and an expiring background task are not failures.
         } catch { errorMessage = error.localizedDescription }
     }
+
+    func cancelImport() { importTask?.cancel() }
 
     func update(_ book: Book) async {
         do {

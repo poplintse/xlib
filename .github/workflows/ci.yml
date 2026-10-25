@@ -18,14 +18,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Validate contract and release manifest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Validate development contracts and release-check regressions
         run: |
           ./scripts/check-sensitive-data.py
           ruby scripts/check-contract.rb
           ruby scripts/check-contract-fixtures.rb
+          python3 scripts/generate-comic-fixtures.py --check
+          python3 scripts/generate-comic-fixtures.py --self-test
           ruby scripts/test-release-check.rb
-          # Match local defaults; a missing or mismatched manifest must fail.
-          IGNORE_BUILD_NUMBERS=1 ./scripts/release-check.sh
+          make test-kindle-core
+          # Development does not imply a release. Explicit release selection is strict.
+          if [ -n "${RELEASE_VERSION:-}" ]; then
+            ./scripts/release-check.sh "$RELEASE_VERSION"
+          fi
 
   backend:
     runs-on: ubuntu-latest
@@ -93,21 +101,15 @@ jobs:
       - uses: actions/checkout@v6
       - name: Test shared Swift package
         run: swift test --package-path packages/apple-shared
+      - name: Native comic ASan/UBSan mutation regression
+        run: make test-comic-native-security
       - name: Build iOS
         run: ./scripts/build-ios-debug.sh
       - name: Test iOS
         shell: bash
         run: |
-          device_name="$(xcrun simctl list devices available -j | ruby -rjson -e 'data=JSON.parse(STDIN.read); puts data.fetch("devices").values.flatten.find { |d| d["name"].start_with?("iPhone") }.fetch("name")')"
-          xcodebuild \
-            -project apps/ios/XLibReader.xcodeproj \
-            -scheme XLibReader \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,name=${device_name},OS=latest" \
-            -derivedDataPath "${RUNNER_TEMP}/xlib-ios-tests" \
-            CODE_SIGNING_ALLOWED=NO \
-            -parallel-testing-enabled NO \
-            test
+          device_id="$(xcrun simctl list devices available -j | ruby -rjson -e 'data=JSON.parse(STDIN.read); puts data.fetch("devices").values.flatten.find { |d| d["name"].start_with?("iPhone") }.fetch("udid")')"
+          XLIB_IOS_TEST_DESTINATION="platform=iOS Simulator,id=${device_id}" make test-ios
       - name: Verify builds did not change versions
         run: |
           # Info.plist must remain untouched (release operations only).

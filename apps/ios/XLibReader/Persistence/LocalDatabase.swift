@@ -23,7 +23,7 @@ enum LocalDatabaseError: LocalizedError {
 
 /// The single iOS SQLite boundary. TXT content and Keychain credentials stay outside this database.
 final class LocalDatabase: @unchecked Sendable {
-    static let schemaVersion = 3
+    static let schemaVersion = 5
     static let migrationID = "ios-local-storage-v1"
 
     private enum Value {
@@ -271,6 +271,8 @@ final class LocalDatabase: @unchecked Sendable {
             if let value = values["reader.keep_screen_awake"] { settings.keepScreenAwake = value == "true" }
             if let value = values["reader.auto_page_seconds"], let number = Int(value) { settings.autoPageSeconds = number }
             if let value = values["reader.turn_sensitivity"], let number = Double(value) { settings.turnSensitivity = number }
+            if let value = values["reader.comic_right_to_left"] { settings.comicRightToLeft = value == "true" }
+            if let value = values["reader.comic_fit_width"] { settings.comicFitWidth = value == "true" }
             settings.normalize()
             return settings
         }
@@ -288,6 +290,8 @@ final class LocalDatabase: @unchecked Sendable {
                 try setSetting("reader.keep_screen_awake", String(normalized.keepScreenAwake))
                 try setSetting("reader.auto_page_seconds", String(normalized.autoPageSeconds))
                 try setSetting("reader.turn_sensitivity", String(normalized.turnSensitivity))
+                try setSetting("reader.comic_right_to_left", String(normalized.comicRightToLeft))
+                try setSetting("reader.comic_fit_width", String(normalized.comicFitWidth))
             }
         }
     }
@@ -392,11 +396,21 @@ final class LocalDatabase: @unchecked Sendable {
         let version = try scalar("PRAGMA user_version")
         guard (0...Self.schemaVersion).contains(version) else { throw LocalDatabaseError.sqlite("不支持的本地数据库版本 \(version)") }
         guard version < Self.schemaVersion else { return }
+        // Rebuild CHECK constraints without cascading deletes into child tables.
+        // This runs only during connection setup, before the database is exposed.
+        try execute("PRAGMA foreign_keys = OFF")
+        defer { try? execute("PRAGMA foreign_keys = ON") }
         try transaction {
-            if version == 0 { try createSchema() }
-            else if version == 1 { try createLegacyCleanupTable() }
-            try execute("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT 'txt' CHECK(format IN ('txt','pdf','epub'))")
-            try createDocumentSchema()
+            if version < 3 {
+                if version == 0 { try createSchema() }
+                else if version == 1 { try createLegacyCleanupTable() }
+                try execute("ALTER TABLE books ADD COLUMN format TEXT NOT NULL DEFAULT 'txt' CHECK(format IN ('txt','pdf','epub'))")
+                try createDocumentSchema()
+            }
+            try migrateDocumentSchema(from: version)
+            var invalid = false
+            try query("PRAGMA foreign_key_check") { _ in invalid = true }
+            guard !invalid else { throw LocalDatabaseError.invalidStoredData("数据库迁移外键校验失败") }
             try execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -766,10 +780,67 @@ extension LocalDatabase {
         try execute("CREATE TABLE document_positions(book_id TEXT PRIMARY KEY REFERENCES books(local_id) ON DELETE CASCADE,book_hash TEXT NOT NULL,\(coordinates),read_at_ms INTEGER)")
         try execute("CREATE TABLE document_bookmarks(local_id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books(local_id) ON DELETE CASCADE,position_key TEXT NOT NULL,\(coordinates),excerpt TEXT NOT NULL,created_at_ms INTEGER NOT NULL,UNIQUE(book_id,position_key))")
     }
+    private func migrateDocumentSchema(from version: Int) throws {
+        let bookColumns = "local_id,title,source_name,author,relative_path,file_size,source_modified_at_ms,encoding,format"
+        try execute("""
+            CREATE TABLE books_v4(local_id TEXT PRIMARY KEY,title TEXT NOT NULL,source_name TEXT NOT NULL,
+                author TEXT NOT NULL,relative_path TEXT NOT NULL UNIQUE,file_size INTEGER NOT NULL CHECK(file_size>=0),
+                source_modified_at_ms INTEGER,encoding TEXT NOT NULL,
+                format TEXT NOT NULL CHECK(format IN ('txt','pdf','epub','cbz','cbr','kindle')))
+            """)
+        try execute("INSERT INTO books_v4(\(bookColumns)) SELECT \(bookColumns) FROM books")
+        guard try scalar("SELECT COUNT(*) FROM (SELECT \(bookColumns) FROM books EXCEPT SELECT \(bookColumns) FROM books_v4)") == 0,
+              try scalar("SELECT COUNT(*) FROM books") == scalar("SELECT COUNT(*) FROM books_v4") else {
+            throw LocalDatabaseError.invalidStoredData("书库迁移校验失败")
+        }
+        try execute("DROP TABLE books")
+        try execute("ALTER TABLE books_v4 RENAME TO books")
+        let coordinates = """
+            format TEXT NOT NULL CHECK(format IN ('pdf','epub','cbz','cbr','kindle')),
+            locator_version INTEGER NOT NULL CHECK(locator_version=1),page_index INTEGER,page_count INTEGER,page_y REAL,
+            resource TEXT,spine_index INTEGER,spine_count INTEGER,text_offset INTEGER,text_length INTEGER,
+            profile TEXT,manifest_hash TEXT,page_key TEXT,text_hash TEXT,
+            CHECK((format='pdf' AND page_index IS NOT NULL AND page_count IS NOT NULL AND page_y IS NOT NULL
+                AND page_index>=0 AND page_index<page_count AND page_count BETWEEN 1 AND 100000 AND page_y BETWEEN 0 AND 1
+                AND resource IS NULL AND spine_index IS NULL AND spine_count IS NULL AND text_offset IS NULL AND text_length IS NULL
+                AND profile IS NULL AND manifest_hash IS NULL AND page_key IS NULL AND text_hash IS NULL)
+              OR (format='epub' AND resource IS NOT NULL AND spine_index IS NOT NULL AND spine_count IS NOT NULL
+                AND text_offset IS NOT NULL AND text_length IS NOT NULL AND spine_index>=0 AND spine_index<spine_count
+                AND spine_count BETWEEN 1 AND 10000 AND text_offset BETWEEN 0 AND text_length AND text_length BETWEEN 0 AND 2147483647
+                AND page_index IS NULL AND page_count IS NULL AND page_y IS NULL
+                AND profile IS NULL AND manifest_hash IS NULL AND page_key IS NULL AND text_hash IS NULL)
+              OR (format IN ('cbz','cbr') AND page_index IS NOT NULL AND page_count IS NOT NULL AND page_y IS NOT NULL
+                AND page_index>=0 AND page_index<page_count AND page_count BETWEEN 1 AND 10000 AND page_y BETWEEN 0 AND 1
+                AND profile IS NOT NULL AND profile='comic-order-v1' AND manifest_hash IS NOT NULL AND page_key IS NOT NULL
+                AND length(manifest_hash)=64 AND manifest_hash NOT GLOB '*[^0-9a-f]*'
+                AND length(page_key)=64 AND page_key NOT GLOB '*[^0-9a-f]*'
+                AND resource IS NULL AND spine_index IS NULL AND spine_count IS NULL AND text_offset IS NULL AND text_length IS NULL AND text_hash IS NULL)
+              OR (format='kindle' AND profile IS NOT NULL AND profile='kindle-text-v1'
+                AND text_hash IS NOT NULL AND length(text_hash)=64 AND text_hash NOT GLOB '*[^0-9a-f]*'
+                AND text_offset IS NOT NULL AND text_length IS NOT NULL AND text_length BETWEEN 1 AND 2147483647
+                AND text_offset BETWEEN 0 AND text_length AND page_index IS NULL AND page_count IS NULL AND page_y IS NULL
+                AND resource IS NULL AND spine_index IS NULL AND spine_count IS NULL AND manifest_hash IS NULL AND page_key IS NULL))
+            """
+        try execute("CREATE TABLE document_positions_v4(book_id TEXT PRIMARY KEY REFERENCES books(local_id) ON DELETE CASCADE,book_hash TEXT NOT NULL,read_at_ms INTEGER,\(coordinates))")
+        try execute("CREATE TABLE document_bookmarks_v4(local_id TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES books(local_id) ON DELETE CASCADE,position_key TEXT NOT NULL,excerpt TEXT NOT NULL,created_at_ms INTEGER NOT NULL,\(coordinates),UNIQUE(book_id,position_key))")
+        let oldCoordinates = "format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length" + (version >= 4 ? ",profile,manifest_hash,page_key,text_hash" : "")
+        for (table, columns) in [("document_positions","book_id,book_hash,read_at_ms," + oldCoordinates),
+                                  ("document_bookmarks","local_id,book_id,position_key,excerpt,created_at_ms," + oldCoordinates)] {
+            try execute("INSERT INTO \(table)_v4(\(columns)) SELECT \(columns) FROM \(table)")
+            guard try scalar("SELECT COUNT(*) FROM (SELECT \(columns) FROM \(table) EXCEPT SELECT \(columns) FROM \(table)_v4)") == 0,
+                  try scalar("SELECT COUNT(*) FROM \(table)") == scalar("SELECT COUNT(*) FROM \(table)_v4") else {
+                throw LocalDatabaseError.invalidStoredData("文档位置迁移校验失败")
+            }
+            try execute("DROP TABLE \(table)")
+            try execute("ALTER TABLE \(table)_v4 RENAME TO \(table)")
+        }
+    }
     private func coordinateValues(_ locator: DocumentLocator) throws -> [Value] {
         switch try locator.validated() {
-        case .pdf(let p, let n, let y): [.text("pdf"),.int(1),.int(Int64(p)),.int(Int64(n)),.double(y),.null,.null,.null,.null,.null]
-        case .epub(let r, let i, let n, let o, let l): [.text("epub"),.int(1),.null,.null,.null,.text(r),.int(Int64(i)),.int(Int64(n)),.int(Int64(o)),.int(Int64(l))]
+        case .pdf(let p, let n, let y): [.text("pdf"),.int(1),.int(Int64(p)),.int(Int64(n)),.double(y),.null,.null,.null,.null,.null,.null,.null,.null,.null]
+        case .epub(let r, let i, let n, let o, let l): [.text("epub"),.int(1),.null,.null,.null,.text(r),.int(Int64(i)),.int(Int64(n)),.int(Int64(o)),.int(Int64(l)),.null,.null,.null,.null]
+        case .kindle(let h, let o, let l): [.text("kindle"),.int(1),.null,.null,.null,.null,.null,.null,.int(Int64(o)),.int(Int64(l)),.text("kindle-text-v1"),.null,.null,.text(h)]
+        case .comic(let f,let m,let k,let p,let n,let y): [.text(f),.int(1),.int(Int64(p)),.int(Int64(n)),.double(y),.null,.null,.null,.null,.null,.text("comic-order-v1"),.text(m),.text(k),.null]
         }
     }
     private func coordinate(_ statement: OpaquePointer, start: Int32) throws -> DocumentLocator {
@@ -777,14 +848,20 @@ extension LocalDatabase {
         switch text(statement, start) {
         case "pdf": return try DocumentLocator.pdf(page: Int(sqlite3_column_int64(statement,start+2)),pageCount: Int(sqlite3_column_int64(statement,start+3)),y:sqlite3_column_double(statement,start+4)).validated()
         case "epub": return try DocumentLocator.epub(resource:text(statement,start+5),spineIndex:Int(sqlite3_column_int64(statement,start+6)),spineCount:Int(sqlite3_column_int64(statement,start+7)),textOffset:Int(sqlite3_column_int64(statement,start+8)),textLength:Int(sqlite3_column_int64(statement,start+9))).validated()
+        case "cbz","cbr":
+            guard text(statement,start+10) == "comic-order-v1" else { throw DocumentError.invalidPosition }
+            return try DocumentLocator.comic(format:text(statement,start),manifestHash:text(statement,start+11),pageKey:text(statement,start+12),page:Int(sqlite3_column_int64(statement,start+2)),pageCount:Int(sqlite3_column_int64(statement,start+3)),y:sqlite3_column_double(statement,start+4)).validated()
+        case "kindle":
+            guard text(statement,start+10) == "kindle-text-v1" else { throw DocumentError.invalidPosition }
+            return try DocumentLocator.kindle(textHash:text(statement,start+13),textOffset:Int(sqlite3_column_int64(statement,start+8)),textLength:Int(sqlite3_column_int64(statement,start+9))).validated()
         default: throw DocumentError.invalidPosition
         }
     }
     func documentPosition(bookID: UUID) throws -> DocumentPosition? {
         try locked {
             var result: DocumentPosition?
-            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,book_hash,read_at_ms FROM document_positions WHERE book_id=?", [.text(key(bookID))]) {
-                result = DocumentPosition(locator: try coordinate($0,start:0), hash:text($0,10),readAt:date($0,11) ?? Date(timeIntervalSince1970:0))
+            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,profile,manifest_hash,page_key,text_hash,book_hash,read_at_ms FROM document_positions WHERE book_id=?", [.text(key(bookID))]) {
+                result = DocumentPosition(locator: try coordinate($0,start:0), hash:text($0,14),readAt:date($0,15) ?? Date(timeIntervalSince1970:0))
             }
             return result
         }
@@ -795,15 +872,15 @@ extension LocalDatabase {
             var matches = false
             try query("SELECT format FROM books WHERE local_id=?",[.text(key(bookID))]) { matches = text($0,0) == locator.format }
             guard matches else { throw DocumentError.invalidPosition }
-            try execute("INSERT INTO document_positions(book_id,book_hash,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,read_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET book_hash=excluded.book_hash,format=excluded.format,locator_version=excluded.locator_version,page_index=excluded.page_index,page_count=excluded.page_count,page_y=excluded.page_y,resource=excluded.resource,spine_index=excluded.spine_index,spine_count=excluded.spine_count,text_offset=excluded.text_offset,text_length=excluded.text_length,read_at_ms=excluded.read_at_ms",[.text(key(bookID)),.text(hash)] + (try coordinateValues(locator)) + [nullableDate(readAt)])
+            try execute("INSERT INTO document_positions(book_id,book_hash,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,profile,manifest_hash,page_key,text_hash,read_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET book_hash=excluded.book_hash,format=excluded.format,locator_version=excluded.locator_version,page_index=excluded.page_index,page_count=excluded.page_count,page_y=excluded.page_y,resource=excluded.resource,spine_index=excluded.spine_index,spine_count=excluded.spine_count,text_offset=excluded.text_offset,text_length=excluded.text_length,profile=excluded.profile,manifest_hash=excluded.manifest_hash,page_key=excluded.page_key,text_hash=excluded.text_hash,read_at_ms=excluded.read_at_ms",[.text(key(bookID)),.text(hash)] + (try coordinateValues(locator)) + [nullableDate(readAt)])
         }
     }
     func documentBookmarks(bookID: UUID) throws -> [DocumentBookmark] {
         try locked {
             var result:[DocumentBookmark] = []
-            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,local_id,excerpt,created_at_ms FROM document_bookmarks WHERE book_id=? ORDER BY COALESCE(page_index,spine_index),COALESCE(page_y,text_offset)",[.text(key(bookID))]) {
-                guard let id = UUID(uuidString:text($0,10)) else { return }
-                result.append(DocumentBookmark(id:id,locator:try coordinate($0,start:0),excerpt:text($0,11),createdAt:date($0,12) ?? .distantPast))
+            try query("SELECT format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,profile,manifest_hash,page_key,text_hash,local_id,excerpt,created_at_ms FROM document_bookmarks WHERE book_id=? ORDER BY COALESCE(page_index,spine_index),COALESCE(page_y,text_offset)",[.text(key(bookID))]) {
+                guard let id = UUID(uuidString:text($0,14)) else { return }
+                result.append(DocumentBookmark(id:id,locator:try coordinate($0,start:0),excerpt:text($0,15),createdAt:date($0,16) ?? .distantPast))
             }
             return result
         }
@@ -811,7 +888,10 @@ extension LocalDatabase {
     func addDocumentBookmark(bookID: UUID, locator: DocumentLocator, excerpt: String) throws {
         try locked {
             do {
-                try execute("INSERT INTO document_bookmarks(local_id,book_id,position_key,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,excerpt,created_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[.text(key(UUID())),.text(key(bookID)),.text(locator.positionKey)] + (try coordinateValues(locator)) + [.text(excerpt),.int(milliseconds(.now))])
+                var matches = false
+                try query("SELECT format FROM books WHERE local_id=?",[.text(key(bookID))]) { matches = text($0,0) == locator.format }
+                guard matches else { throw DocumentError.invalidPosition }
+                try execute("INSERT INTO document_bookmarks(local_id,book_id,position_key,format,locator_version,page_index,page_count,page_y,resource,spine_index,spine_count,text_offset,text_length,profile,manifest_hash,page_key,text_hash,excerpt,created_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[.text(key(UUID())),.text(key(bookID)),.text(locator.positionKey)] + (try coordinateValues(locator)) + [.text(excerpt),.int(milliseconds(.now))])
             } catch let error as LocalDatabaseError {
                 if case .sqlite(let message) = error, message.contains("UNIQUE") { throw BookmarkError.duplicatePosition }
                 throw error

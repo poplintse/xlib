@@ -1,6 +1,6 @@
 # Mobile Local Storage Contract
 
-0.14.1 的漫画/Kindle 存储与定位是[待实施设计](0.14.1-ebook-formats.md)，不属于本文已实现的 SQLite v3 合同；正式实施后须与双端迁移、机器契约及测试一起更新本文。SQLite/原文件/安全存储边界保持。
+0.13 的 TXT/PDF/EPUB SQLite v3 基线见第 7 节；0.14.1 漫画开发扩展的 SQLite v4 基线见第 8 节。Kindle 已进入双端 SQLite v5 typed 存储，见第 9 节；各端迁移和真实接续均有独立测试证据，不以一端结果代验另一端。SQLite/原文件/安全存储边界保持。
 
 状态：P6.1–P6.4 已在当前工作树实现并通过本地自动化验证。本文定义 Android/iOS 共享的数据语义、SQLite 约束和迁移行为；平台实现代码不共享。它不新增 Product Capability，也不修改同步 API、Backend PostgreSQL Schema 或跨设备同步规则。
 
@@ -163,7 +163,7 @@ Android `LocalDatabaseTest` 和 iOS `LocalDatabaseTests` 当前覆盖正式 SQLi
 
 ## 7. 0.13 开发中的多格式定位合同（locator v1 / SQLite v3）
 
-开发客户端仍为 0.12.0；本节是新增实现的语义，不表示已通过全部设备或跨端验收。
+开发客户端版本名为 0.13.0；本节不表示已通过全部设备或跨端验收。
 
 - Android Schema v3 在原 v2 上原子增加 books.format（旧记录默认 txt）、document_positions 和 document_bookmarks；旧 TXT 的 byte offset、时间、书签、目录、设置及同步缓存保持原值。iOS 采用同义扩展，平台本地 ID 不共享。
 - 非 TXT 的位置使用独立的规范列（格式、定位版本、页码/页数、归一化页内锚点，或资源路径、spine 序号/数量、正文 UTF-16 偏移/长度）；不写入 offset_bytes，不增加业务 JSON/Preferences 存储。原文件 SHA-256 与 fileSize 绑定位置，文件替换时保留旧记录并拒绝静默套用。
@@ -175,3 +175,24 @@ Android `LocalDatabaseTest` 和 iOS `LocalDatabaseTests` 当前覆盖正式 SQLi
 - 新格式远端请求使用独立 v2 协议，不混入 TXT v1 缓存。未知格式/版本或无法应用的锚点拒绝，并保留本地位置和时间。
 
 两端迁移均在 SQLite 事务内完成；文件发布失败补偿应用副本，重启清理仅针对应用管理的未引用原文件/导入临时文件。UTF-16 规范正文和坐标夹具位于 `contracts/fixtures/documents`，Java、Swift、Backend 共用。验证边界见 [0.13 记录](../product/plans/0.13.0-validation.md)。
+
+## 8. 0.14.1 第一批开发中的漫画定位（SQLite v4）
+
+- iOS 在初始化且尚未暴露连接时，暂时关闭外键执行，在单一事务内重建 books、document_positions、document_bookmarks 的格式约束；逐列比较旧数据及行数，并执行 foreign_key_check，成功后提交并恢复外键。失败完整回滚，不清空书库或替换数据库。TXT/PDF/EPUB 原坐标与时间不重算，Keychain 不参与迁移。
+- 漫画阶段 Android `LocalDatabase` 声明 v4；Kindle 接入中已声明 v5，公共 legacy 清理计划随实际源码记录为 5，不改变删除 allowlist。具体迁移和测试由 Android 本端交付，不以 iOS 测试代签通过。
+
+本节为漫画 v4 基线；iOS 后续 Kindle 升级见第 9 节，不将 Android schema 同步改号。
+- books.format 增加 cbz/cbr；漫画坐标使用独立 profile、manifest_hash、page_key、page_index、page_count、page_y 列。在 v4 中 Kindle 的 text_hash 列仅预留为空；iOS v5 的启用规则见第 9 节。
+- comic-order-v1 的页序、清单哈希和坐标验证见 [设计](0.14.1-ebook-formats.md)及共享夹具。进度为 (page+1)/pageCount；书签键包含原格式、版本、profile、manifestHash、pageKey 和六位小数 y，不以屏幕缩放位置或百分比判重。
+- 原图自然坐标为正式锚点；显示采样、缩放及视口重新布局不制造阅读事件。导入后无阅读时间，真正翻页、跳页或纵向内容移动才产生时间。图片不进入文本搜索/复制，不执行 OCR。
+- Backend 使用独立 004 PostgreSQL 迁移扩展既有 v2 进度，不修改已执行的 003。此节描述开发实现，不表示第一批已联合验收；结果与缺口见 [实施记录](../product/plans/0.14.1-comic-implementation.md)。
+- iOS 导入对完整临时副本流式验证；TXT 跨块保留编码边界且不转码，所有格式发布原文件及书库记录前再次检查取消。导入可取消，取消与容量不足保留旧书/进度/书签并清理本次副本；容量预检和分块写入保留 16 MiB 余量，最终写入错误仍是权威结果。
+- 漫画封面取确定页序的第一页，最长边 192 像素；iOS 内存缓存上限 8 MiB / 64 项，可清空重建。封面、解码缓存和显示偏好都不改变原包身份、正式位置或阅读时间。
+
+## 9. 0.14.1 Kindle（iOS SQLite v5）
+
+- `books.format` 增加 kindle；保留源后缀于 sourceName，不将 AZW 后缀当内容类型。`document_positions` / `document_bookmarks` 使用 `profile='kindle-text-v1'`、`text_hash`、`text_offset`、`text_length`；页码、页数、y、resource、spine 和漫画哈希字段均为 NULL。版本固定 1，哈希小写 64 位，长度/偏移范围由 CHECK 和读取校验同时限制。
+- 文本身份与 Unicode/字素边界以 [正文规范](kindle-text-v1.md) 为准。进度为 textOffset/textLength；书签键包含格式、版本、profile、textHash、textOffset。重排、恢复、预览和相同位置操作不制造阅读时间。
+- iOS 单一事务重建三表并复制旧 typed 列。来自 v4 时完整保留 profile/manifest_hash/page_key/text_hash，来自 v3 时新列为空；不重新计算旧位置、键、ID、时间、摘录。逐表行数/值与 foreign_key_check 失败则回滚。迁移不修改原书、Keychain、旧 TXT 或 PDF/EPUB/漫画定位语义。
+- 公共清理计划仅将 iOS schema 更新至 5；Android 仍为其已实现的 4，不扩大删除 allowlist。Backend 单独使用 PostgreSQL 005，不以 SQLite 版本推断服务已部署。
+- 实际迁移、正文/DOM、重开及 HTTPS/PG17 证据见 [实施记录](../product/plans/0.14.1-kindle-implementation.md)，双端六原包同源与真实接续见[联合记录](../product/plans/0.14.1-kindle-cross-client-validation.md)。后置设备预算不由这些功能测试代签。

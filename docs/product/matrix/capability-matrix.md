@@ -2,6 +2,8 @@
 
 基于代码与文档，非发布验收。业务定义以能力文件为准。Backend 列表示服务端支持职责，不表示终端功能；API 不是独立客户端，apple-shared 是共享实现包。
 
+执行顺序于 2026-10-25 按用户 [0020 决定](../decisions/0020-defer-device-validation.md) 修订：需要 iPhone 的性能/压力/样本验收集中后置，不再阻塞 Kindle 开发；功能、界面及非设备安全回归继续。表中的 partial/planned 仍表示真实实现与验收状态，不因调整计划改成 done。
+
 - done：当前代码覆盖已定义范围，不代表所有未知产品规则已解决。
 - partial：已实现一部分，或存在已知语义冲突/入口缺口。
 - planned：有明确计划；不因 macOS 整体 planned 就把所有能力列为 planned。
@@ -14,8 +16,8 @@
 | [CAP-READING](../capabilities/reading.md) | active | done | done | planned | not-evaluated | not-evaluated | unsupported |
 | [CAP-PDF-READING](../capabilities/pdf-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-EPUB-READING](../capabilities/epub-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
-| [CAP-COMIC-READING](../capabilities/comic-reading.md) | active | planned | planned | not-evaluated | not-evaluated | not-evaluated | unsupported |
-| [CAP-KINDLE-READING](../capabilities/kindle-reading.md) | active | planned | planned | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-COMIC-READING](../capabilities/comic-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
+| [CAP-KINDLE-READING](../capabilities/kindle-reading.md) | active | partial | partial | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-SEARCH](../capabilities/search.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-TOC](../capabilities/toc.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 | [CAP-BOOKMARK](../capabilities/bookmark.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
@@ -26,7 +28,7 @@
 | [CAP-CLOUD-DATA-CONTROL](../capabilities/cloud-data-control.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
 | [CAP-TEXT-COPY](../capabilities/text-copy.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 
-0.14.1 新范围见 [需求分析](../plans/0.14.1.md)：CBZ/CBR → 无 DRM MOBI/AZW/AZW3，同批双端并行、公共部分由 iOS agent 负责、界面遵循本端 TXT 基线（R014-15），双端均未实现。既有通用能力行的 done 仍表示当前 TXT/PDF/EPUB 支持范围；书库/恢复/书签、Kindle 搜索/复制/偏好和新格式进度同步/单书云端删除均为 **0.14.1 扩展 planned**，不因既有行 done 推断已交付。Backend 的进度扩展也为 planned；两项阅读能力的 Backend unsupported 仅表示不承担正文阅读。漫画正文搜索/复制不适用且不包含 OCR，不能把整端 CAP-SEARCH/CAP-TEXT-COPY 改成 unsupported。其他客户端没有自动新增计划。
+0.14.1 新范围见 [需求分析](../plans/0.14.1.md)：CBZ/CBR → 无 DRM MOBI/AZW/AZW3，同批双端并行、公共部分由 iOS agent 负责、界面遵循本端 TXT 基线（R014-15）。两端漫画已实现正式导入/阅读/书签/恢复及 v2 同步，Backend v2/004 和真实 PG 已验证；[漫画五阶段联调](../plans/0.14.1-comic-cross-client-validation.md)补齐四原包 Android↔iOS 模拟器实际接续。Kindle 两端同源正文、交互、v5 存储、Backend/PG005、六原包坐标及[真实五阶段接续](../plans/0.14.1-kindle-cross-client-validation.md)均已有通过证据，见 [Kindle 实施记录](../plans/0.14.1-kindle-implementation.md)。格式能力保留 partial，表示物理设备性能/压力/样本与整版出口未关闭，不表示仍缺解析器或双向接续。既有通用能力行的 done 不代替新增格式专项验收，也不代表 0.14.1 已发布。两项阅读能力的 Backend unsupported 仅表示不承担正文阅读；漫画无 OCR/正文搜索/复制。更多语料和支持子集限制见 [漫画记录](../plans/0.14.1-comic-implementation.md)。
 
 2026-10-23 静态核对发现的 iOS PDF 页内搜索起点和书首搜索回绕入口缺口（I01/I02）已按共同规则修复，CAP-SEARCH 的 iOS 状态恢复 done；见 [搜索补齐记录](../plans/0.13.0-ios-search-completion.md)。两端完成与剩余工作的统一入口见 [功能补齐清单](../plans/0.13.0-client-completion-review.md)。done 不表示复杂文件、性能预算及发布验收已完成。
 

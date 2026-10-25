@@ -34,6 +34,8 @@ struct ReaderSettings: Codable, Equatable, Sendable {
     var keepScreenAwake = false
     var autoPageSeconds = 8
     var turnSensitivity = 0.45
+    var comicRightToLeft = false
+    var comicFitWidth = true
 
     mutating func normalize() {
         // Early EPUB builds used CSS generic names in this shared TXT/EPUB setting.

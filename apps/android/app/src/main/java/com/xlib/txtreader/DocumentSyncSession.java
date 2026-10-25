@@ -15,6 +15,7 @@ final class DocumentSyncSession implements AutoCloseable {
         void state(String text);
     }
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final Object lifecycle = new Object();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Book book;
     private final String hash;
@@ -31,6 +32,7 @@ final class DocumentSyncSession implements AutoCloseable {
     private volatile boolean active, closed, temporary, paused, preparing, busy, awaitingChoice, deleting, comparisonRequired = true;
     private volatile int generation;
     private volatile String message = "未开启同步，可继续本地阅读";
+    private volatile boolean refreshRequested;
     private String promptedVersion;
     private final Runnable periodic = new Runnable() { public void run() { refresh(); if (active && !closed) main.postDelayed(this, 20_000); } };
 
@@ -53,19 +55,28 @@ final class DocumentSyncSession implements AutoCloseable {
     DocumentSyncSession(Book book, String hash, Listener listener, Connection connection) {
         this.book=book; this.hash=hash; this.listener=listener; this.connection=connection;
     }
+    interface LocatorValidator {boolean valid(DocumentLocator value);}
+    private LocatorValidator validator=value->true;
+    void validateWith(LocatorValidator value){validator=value;}
     boolean canRead() { return !preparing; }
     String message() { return message; }
     void temporary(boolean value) { temporary = value; if (!value && active) refresh(); }
     void moved() { if (active && !paused && !preparing) refresh(); }
-    void resume() { if (closed || active) return; active = true; comparisonRequired = true; generation++; refresh(); main.postDelayed(periodic, 20_000); }
+    void resume() { if (closed || active) return; active = true; comparisonRequired = true; generation++; refresh(); if(active&&!closed)main.postDelayed(periodic, 20_000); }
     void pause() { active = false; generation++; preparing = false; awaitingChoice=false; main.removeCallbacks(periodic); }
     private void state(String value) { message = value; main.post(() -> { if (!closed) listener.state(value); }); }
-    void refresh() {
-        if (!active || closed || busy || temporary || awaitingChoice || deleting) return;
+    private boolean submit(Runnable operation) {
+        synchronized(lifecycle){if(closed)return false;network.execute(operation);return true;}
+    }
+    synchronized void refresh() {
+        if (!active || closed || temporary || awaitingChoice || deleting) return;
+        if(busy){refreshRequested=true;return;}
+        refreshRequested=false;
         if (!connection.enabled()) { preparing = false; state("未开启同步，可在书架设置中开启；本地阅读可用"); return; }
         busy = true; preparing = comparisonRequired; int request = generation;
-        network.execute(() -> {
+        if(!submit(() -> {
             try {
+                if(!active||closed||request!=generation)return;
                 String scope=connection.identity();
                 JSONArray items = connection.get(path()).getJSONArray("items");
                 if(!scope.equals(connection.identity()))throw new IllegalStateException("配置已变化");
@@ -109,8 +120,8 @@ final class DocumentSyncSession implements AutoCloseable {
                 if(error instanceof SyncApiClient.ApiException && (((SyncApiClient.ApiException)error).status==401 || ((SyncApiClient.ApiException)error).status==403)){
                     connection.blockCredentials();state("同步凭据失效，请返回书架重新开启；本地阅读可用");
                 }else state("同步暂不可用，保留本地阅读；可刷新重试"); } }
-            finally { busy = false; if(active&&!closed&&request!=generation)main.post(this::refresh); }
-        });
+            finally { busy = false; if(active&&!closed&&(refreshRequested||request!=generation))main.post(this::refresh); }
+        })){busy=false;preparing=false;}
     }
     private String path() { return "/v2/progress/" + hash + "/" + book.fileSize; }
     private void checkIdentity(JSONObject state) throws Exception {
@@ -121,6 +132,7 @@ final class DocumentSyncSession implements AutoCloseable {
     private DocumentLocator checkedPosition(JSONObject state) throws Exception {
         checkIdentity(state);
         DocumentLocator position=DocumentLocator.fromJson(state.getJSONObject("locator"));
+        if(!validator.valid(position))throw new IllegalArgumentException("远端清单与本地原包不匹配");
         Object time=state.get("readAtMs"), fraction=state.get("progress"), version=state.get("version");
         if(!(time instanceof Number)||((Number)time).doubleValue()<0 || ((Number)time).doubleValue()>253_402_300_799_999d
                 || ((Number)time).doubleValue()!=((Number)time).longValue() || !(fraction instanceof Number)
@@ -136,14 +148,14 @@ final class DocumentSyncSession implements AutoCloseable {
     void delete() {
         if (closed || !active || deleting) return;
         deleting=true; generation++;awaitingChoice=false;preparing=false;
-        network.execute(() -> {
+        if(!submit(() -> {
             try {
                 connection.identity();
                 connection.delete(path());
                 paused = true; preparing = false; deleting=false; state("云端进度已删除，本次阅读暂停上传");
             } catch (Exception e) { deleting=false; state("删除失败，本地数据保留"); }
             finally { deleting=false; }
-        });
+        })){deleting=false;}
     }
-    @Override public void close() { pause(); closed = true; network.shutdown(); main.removeCallbacksAndMessages(null); }
+    @Override public void close() { synchronized(lifecycle){pause();closed=true;network.shutdown();}main.removeCallbacksAndMessages(null); }
 }

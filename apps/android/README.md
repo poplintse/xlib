@@ -2,10 +2,20 @@
 
 ## 开发计划
 
+- [Android 界面规范统一检查](docs/0.14.1-ui-consistency-audit.md)：弹窗、图标触控区域、明暗配色、窄屏布局和阅读浮层的一致性调整与回归结果。
+
+- [0.14.1 Android 漫画正式接入](docs/0.14.1-comic-delivery.md)：CBZ/CBR 入库、书签、恢复、原生解压与漫画同步；整版设备联合验收仍未完成。
+
+- [0.14.1 Android Kindle 接入](docs/0.14.1-kindle-delivery.md)：同源 MOBI6/KF8 解析、正文与图片、目录、搜索复制、书签、v5 持久化及同步；验收结果和边界在记录中区分。
+
+- [Kindle 接入准备历史](docs/0.14.1-kindle-preparation.md)：保留 build109 的容器检查、导入清理和取消证据，当前状态以上方接入记录为准。
+
+- [0.14.1 Android 独立实施记录](docs/0.14.1-independent-implementation.md)：保留早期 CBZ 预览与沉浸阅读调整的历史证据，当前正式漫画状态以上方记录为准。
 - [0.13.0 开发实施计划](docs/0.13.0-development-plan.md)：Android 先 PDF 后 EPUB，包含阶段依赖、验收门槛和跨端协同；开发期间版本名保持 0.12.0，当前实现和验证见 [0.13 验证记录](../../docs/product/plans/0.13.0-validation.md)。
 
 ## 书架操作
 
+- 右上角“添加书籍”直接打开系统选择器，支持 TXT / PDF / EPUB / CBZ / CBR；完整验证原包后加入书架。漫画提供页面/长图阅读、本地书签、重开恢复和可选进度同步。
 - 左滑书籍卡片显示编辑和删除菜单，滑过菜单宽度的一半后松手保持展开；横向滑动中的少量上下偏移不触发书架滚动。右滑或点击展开的卡片收起菜单。
 - 上下滑动继续滚动书架，不打开书籍或触发长按。
 - 长按书籍时在卡片右侧显示删除按钮，松手不打开书籍。点击删除按钮进入删除确认，确认后删除该书及本地 TXT；取消保留书籍。点击卡片正文隐藏长按删除按钮。
@@ -91,3 +101,5 @@ PDF 在当前文档会话内复用已经提取的正文，文字缓存按 UTF-16
 真机验收：长按中文/英文 → 分别拖动两个锚点跨行 → 点击复制 → 粘贴核对原文；
 覆盖首尾行、标点、emoji、浅色/深色、自定义字体及行距、自动翻页开启、搜索高亮；
 确认取消选区后正常翻页，阅读进度不因选择发生改变；长按前后均不得出现系统文本操作菜单。复制成功后的系统剪贴板通知不属于选择菜单，不屏蔽。厂商独立识屏/辅助服务可能在应用之外拦截手势，须在目标手机单独确认，不能承诺应用能禁用全部系统级识屏。
+
+漫画原生构建另需 Android NDK 27.2.12479018 和 CMake 3.22.1；固定源码由 packages/native-archive 提供。ABI、API23 和 16KiB APK 校验可运行 `python3 scripts/verify-native-apk.py app/build/outputs/apk/debug/xlib-debug.apk --sdk "$ANDROID_HOME" --report /tmp/xlib-android-native-audit.json`。

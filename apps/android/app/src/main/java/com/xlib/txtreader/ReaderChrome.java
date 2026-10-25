@@ -12,7 +12,7 @@ final class ReaderChrome extends FrameLayout {
     ReaderChrome(Context context, int background) { super(context); setBackgroundColor(background); }
 
     static LinearLayout menu(Context context, boolean dark, boolean top) {
-        LinearLayout menu = new LinearLayout(context);
+        LinearLayout menu = top ? new AdaptiveRow(context) : new LinearLayout(context);
         menu.setOrientation(top ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         menu.setGravity(Gravity.CENTER_VERTICAL);
         menu.setPadding(dp(context, top ? 8 : 10), dp(context, top ? 7 : 8),
@@ -28,6 +28,10 @@ final class ReaderChrome extends FrameLayout {
         UiKit.styleIconButton(context, button, dark ? UiKit.DARK_TEXT : UiKit.LIGHT_TEXT,
                 dark ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 14);
         button.setOnClickListener(v -> action.run()); return button;
+    }
+    static void enabled(View view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : .35f);
     }
     private static int dp(Context context, int value) { return UiKit.dp(context, value); }
 }

@@ -195,7 +195,7 @@ paths:
     get:
       tags: [progress]
       operationId: getDocumentProgress
-      summary: Get only this PDF or EPUB source file's typed progress; never exposed to TXT v1.
+      summary: Get only this PDF, EPUB, CBZ, CBR or Kindle source file's typed progress; never exposed to TXT v1.
       security:
         - SyncToken: []
           DeviceId: []
@@ -234,7 +234,12 @@ paths:
     post:
       tags: [progress]
       operationId: syncDocumentProgress
-      summary: Synchronize PDF/EPUB typed positions using reading time and the existing device tie break.
+      summary: Synchronize PDF/EPUB/CBZ/CBR/Kindle typed positions using reading time and the existing device tie break.
+      description: |
+        Reject incompatible format/version before time arbitration. For comics,
+        profile, manifestHash and pageCount must also match the stored locator;
+        pageKey must match only when both locators refer to the same page.
+        Mismatch returns 422 VALIDATION_FAILED and rolls back the entire batch.
       security:
         - SyncToken: []
           DeviceId: []
@@ -378,10 +383,48 @@ components:
         spineCount: {type: integer, minimum: 1, maximum: 10000}
         textOffset: {type: integer, minimum: 0, maximum: 2147483647}
         textLength: {type: integer, minimum: 0, maximum: 2147483647}
+    ComicLocator:
+      type: object
+      additionalProperties: false
+      required: [format, version, profile, manifestHash, pageKey, page, pageCount, y]
+      description: |
+        comic-order-v1 uses opaque lowercase SHA-256 hashes, never paths.
+        Zero-based page must be less than pageCount. The natural top-origin y
+        anchor is rounded half-up to six decimal places by the server.
+        Progress is (page + 1) / pageCount, independent of y.
+        Clients must verify pageKey against their local manifest for that page.
+      properties:
+        format: {type: string, enum: [cbz, cbr]}
+        version: {type: integer, enum: [1]}
+        profile: {type: string, enum: [comic-order-v1]}
+        manifestHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        pageKey: {type: string, pattern: '^[0-9a-f]{64}$'}
+        page: {type: integer, minimum: 0, maximum: 9999}
+        pageCount: {type: integer, minimum: 1, maximum: 10000}
+        y: {type: number, minimum: 0, maximum: 1}
+    KindleLocator:
+      type: object
+      additionalProperties: false
+      required: [format, version, profile, textHash, textOffset, textLength]
+      description: |
+        kindle-text-v1 hashes UTF-8 canonical publication text with SHA-256.
+        Offsets and length count UTF-16 code units, not screen pages or source bytes.
+        textOffset is at most textLength; clients also validate grapheme boundaries.
+        Progress is textOffset / textLength. Existing identity/profile/hash/length
+        must match; incompatible coordinates are rejected, never converted by percentage.
+      properties:
+        format: {type: string, enum: [kindle]}
+        version: {type: integer, enum: [1]}
+        profile: {type: string, enum: [kindle-text-v1]}
+        textHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        textOffset: {type: integer, minimum: 0, maximum: 2147483647}
+        textLength: {type: integer, minimum: 1, maximum: 2147483647}
     DocumentLocator:
       oneOf:
         - {$ref: '#/components/schemas/PdfLocator'}
         - {$ref: '#/components/schemas/EpubLocator'}
+        - {$ref: '#/components/schemas/ComicLocator'}
+        - {$ref: '#/components/schemas/KindleLocator'}
     DocumentProgressCandidate:
       type: object
       additionalProperties: false

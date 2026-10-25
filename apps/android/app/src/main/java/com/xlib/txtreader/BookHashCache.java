@@ -14,9 +14,15 @@ final class BookHashCache {
     BookHashCache(LocalDatabase database) { this.database = database; }
 
     HashResult resolve(long localBookId, File file) throws Exception {
+        return resolve(localBookId, file, ComicArchive.NEVER);
+    }
+
+    HashResult resolve(long localBookId, File file, ComicArchive.Cancellation cancel) throws Exception {
+        ComicArchive.check(cancel);
         long fileSize = file.length();
         long modifiedAt = file.lastModified();
         HashResult cached = read(localBookId);
+        ComicArchive.check(cancel);
         if (cached != null && cached.fileSize == fileSize && cached.modifiedAt == modifiedAt) {
             return cached;
         }
@@ -25,6 +31,7 @@ final class BookHashCache {
             byte[] buffer = new byte[BUFFER_SIZE];
             int read;
             while ((read = input.read(buffer)) != -1) {
+                ComicArchive.check(cancel);
                 digest.update(buffer, 0, read);
             }
         }
@@ -36,6 +43,7 @@ final class BookHashCache {
             throw new IOException("book changed while hashing");
         }
         HashResult result = new HashResult(hash.toString(), fileSize, modifiedAt);
+        ComicArchive.check(cancel);
         write(localBookId, result);
         return result;
     }

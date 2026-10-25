@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # Exercise failures in a disposable fixture, never by editing component versions.
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 require "yaml"
@@ -26,17 +27,17 @@ Dir.mktmpdir("xlib-release-check-") do |fixture|
     FileUtils.cp(File.join(root, path), target)
   end
   script = File.join(fixture, "scripts/release-check.sh")
-  verify.call("default development manifest matches current component version names") do
-    _, status = Open3.capture2e({"RELEASE_VERSION" => nil, "IGNORE_BUILD_NUMBERS" => "1"}, "sh", script)
-    status.success?
-  end
-
   # Historical retirement-policy cases must not depend on the current app version.
   # Normalize only disposable copies; retain the live build numbers for drift checks.
   android_path = File.join(fixture, "apps/android/version.properties")
   File.write(android_path, File.read(android_path).sub(/^versionName=.+$/, "versionName=0.11.0"))
   project_path = File.join(fixture, "apps/ios/XLibReader.xcodeproj/project.pbxproj")
   File.write(project_path, File.read(project_path).gsub(/MARKETING_VERSION = [^;]+;/, "MARKETING_VERSION = 0.11.0;"))
+  backend_path = File.join(fixture, "services/backend/package.json")
+  historical = YAML.safe_load(File.read(File.join(fixture, "releases/0.11.0.yaml")), aliases: false)
+  backend = JSON.parse(File.read(backend_path))
+  backend["version"] = historical.fetch("components").fetch("backend").fetch("version").to_s
+  File.write(backend_path, JSON.pretty_generate(backend) + "\n")
   fixture_before = paths.to_h { |path| [path, File.binread(File.join(fixture, path))] }
   run = lambda do |environment, *args|
     output, status = Open3.capture2e({"RELEASE_VERSION" => "0.11.0"}.merge(environment),
@@ -45,7 +46,7 @@ Dir.mktmpdir("xlib-release-check-") do |fixture|
   end
   manifest_path = File.join(fixture, "releases/0.11.0.yaml")
   original = File.read(manifest_path)
-  verify.call("local check allows build numbers to advance beyond the release manifest") do
+  verify.call("explicit inspection mode allows build numbers to advance beyond the release manifest") do
     run.call({"IGNORE_BUILD_NUMBERS" => "1"})[0]
   end
 
@@ -103,15 +104,46 @@ Dir.mktmpdir("xlib-release-check-") do |fixture|
   end
 end
 
-verify.call("make check defaults to the development manifest") do
-  output, status = Open3.capture2e({"RELEASE_VERSION" => nil, "RELEASE" => nil},
+# A parent `make check RELEASE=...` exports command-line overrides in MAKEFLAGS.
+# Each regression invocation must control its own selection, not inherit those.
+make_environment = {"MAKEFLAGS" => nil, "MFLAGS" => nil, "MAKEOVERRIDES" => nil,
+                    "GNUMAKEFLAGS" => nil, "RELEASE_VERSION" => nil, "RELEASE" => nil}
+verify.call("make check does not implicitly select a historical release manifest") do
+  output, status = Open3.capture2e(make_environment,
                                  "make", "-n", "check", chdir: root)
+  status.success? && output.include?('RELEASE_VERSION="" ./scripts/check-local.sh')
+end
+
+verify.call("make check honors explicit RELEASE_VERSION") do
+  output, status = Open3.capture2e(make_environment.merge("RELEASE_VERSION" => "fixture"),
+                                 "make", "-n", "check", chdir: root)
+  status.success? && output.include?('RELEASE_VERSION="fixture"')
+end
+
+verify.call("make check explicit RELEASE overrides RELEASE_VERSION") do
+  output, status = Open3.capture2e(make_environment.merge("RELEASE_VERSION" => "other"),
+                                 "make", "-n", "check", "RELEASE=fixture", chdir: root)
+  status.success? && output.include?('RELEASE_VERSION="fixture"')
+end
+
+verify.call("make check-alpha retains its strict release default") do
+  output, status = Open3.capture2e(make_environment,
+                                 "make", "-n", "check-alpha", chdir: root)
   status.success? && output.include?('RELEASE_VERSION="0.12.0"')
+end
+
+verify.call("development entry only checks explicitly selected releases, without ignoring builds") do
+  local_script = File.read(File.join(root, "scripts/check-local.sh"))
+  alpha_script = File.read(File.join(root, "scripts/check-alpha.sh"))
+  local_script.include?('if [ -n "${RELEASE_VERSION:-}" ]; then') &&
+    local_script.include?('"$root/scripts/release-check.sh" "$RELEASE_VERSION"') &&
+    !local_script.include?("IGNORE_BUILD_NUMBERS") &&
+    alpha_script.include?('RELEASE_VERSION="$release_version" "$root/scripts/check-local.sh"')
 end
 
 %w[check check-alpha].each do |target|
   verify.call("make #{target} forwards explicit RELEASE") do
-    output, status = Open3.capture2e("make", "-n", target, "RELEASE=fixture", chdir: root)
+    output, status = Open3.capture2e(make_environment, "make", "-n", target, "RELEASE=fixture", chdir: root)
     status.success? && output.include?('RELEASE_VERSION="fixture"')
   end
 end

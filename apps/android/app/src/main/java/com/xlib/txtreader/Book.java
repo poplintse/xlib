@@ -5,6 +5,7 @@ import java.util.ArrayList;
 final class Book {
     String format = "txt";
     DocumentLocator locator;
+    boolean locatorUnavailable;
     long id;
     String title;
     String sourceName;

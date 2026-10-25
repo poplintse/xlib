@@ -80,6 +80,22 @@ public class ApplicationControllersTest {
         imports.importBooks(Collections.singletonList("one"), Collections.emptyList()); worker.drain(); ui.drain();
         imports.close(); assertEquals(1, Objects.requireNonNull(dir.list()).length);
     }
+    @Test public void unsupportedDocumentsAndPartialSourceReadsNeverPublishOrTouchOldBooks() throws Exception {
+        Queue worker=new Queue(),ui=new Queue();File dir=temp.newFolder();Book existing=book("keep this original");byte[] before=Files.readAllBytes(new File(existing.path).toPath());
+        BookImportController.Listener listener=mock(BookImportController.Listener.class);
+        BookImportController<String> imports=new BookImportController<>(dir,new BookImportController.Source<String>(){
+            public String name(String item){return item;}
+            public InputStream open(String item){if(item.equals("partial.txt"))return new InputStream(){int reads;public int read()throws IOException{if(reads++>20)throw new IOException("source interrupted");return 'x';}};return new ByteArrayInputStream("plain text disguised as binary book".getBytes(StandardCharsets.UTF_8));}
+        },worker,ui,listener);
+        imports.importBooks(List.of("fake.mobi","partial.txt"),List.of(existing));worker.drain();ui.drain();
+        verify(listener,never()).publish(any());verify(listener).finished(0,0,2);assertEquals(0,Objects.requireNonNull(dir.list()).length);assertArrayEquals(before,Files.readAllBytes(new File(existing.path).toPath()));
+    }
+    @Test public void lowDiskSpaceCancelsCopyWithoutPublishingTemporaryOrNewBook() throws Exception {
+        File actual=temp.newFolder();File limited=new File(actual.getPath()){@Override public long getUsableSpace(){return 0;}};
+        Queue worker=new Queue(),ui=new Queue();BookImportController.Listener listener=mock(BookImportController.Listener.class);
+        BookImportController<String> imports=importer(limited,worker,ui,listener);imports.importBooks(List.of("new"),List.of());worker.drain();ui.drain();
+        verify(listener,never()).publish(any());verify(listener).finished(0,0,1);verify(listener).failure(contains("存储空间不足"));assertEquals(0,Objects.requireNonNull(actual.list()).length);
+    }
     @Test public void canceledSearchCannotAppendResultsOrNotifyOldPage() throws Exception {
         Queue worker = new Queue(), ui = new Queue(); BookSearchController search = new BookSearchController(worker, ui);
         Book book = book("Hello HELLO"); BookSearchController.SearchSession session = new BookSearchController.SearchSession(book,"hello",0,book.fileSize);

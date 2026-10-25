@@ -82,6 +82,61 @@ public class PdfReaderFlowTest {
         }
         return null;
     }
+    private void replacePdf(Book book, boolean text) throws Exception {
+        Files.copy(PdfDocumentTest.fixture(context,"capability.pdf",null,true,text).toPath(),new File(book.path).toPath(),StandardCopyOption.REPLACE_EXISTING);
+    }
+    private static void assertNoCapabilityNotice(View root) {
+        if(root instanceof android.widget.TextView){String text=((android.widget.TextView)root).getText().toString();assertFalse(text.contains("可靠文本"));assertFalse(text.contains("同步位置"));}
+        if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++)assertNoCapabilityNotice(((ViewGroup)root).getChildAt(i));
+    }
+    @Test public void imageOnlyPdfDisablesTextActionsWithoutOverlayAndKeepsBookmarks() throws Exception {
+        Book b=book(null);replacePdf(b,false);DocumentReaderActivity activity=launch(b);
+        waitFor(()->field(field(activity,"pdfView"),"page")!=null);
+        waitFor(()->(int)field(activity,"nextTextProbe")==3&&!(boolean)field(activity,"textProbePending"));
+        View root=activity.getWindow().getDecorView(),search=button(root,"搜索");
+        assertFalse(search.isEnabled());assertEquals(.35f,search.getAlpha(),0f);assertFalse(((View)field(activity,"copy")).isEnabled());
+        call(activity,"setReaderMenus",new Class<?>[]{boolean.class},true);
+        assertNoCapabilityNotice(root);assertTrue(button(root,"书签").isEnabled());
+        call(activity,"showSearch",new Class<?>[]{});assertNull(ShadowAlertDialog.getLatestAlertDialog());
+        button(root,"下一页").performClick();waitFor(()->((DocumentLocator)field(activity,"position")).page==1);
+        button(root,"上一页").performClick();waitFor(()->((DocumentLocator)field(activity,"position")).page==0);
+        assertFalse(search.isEnabled());assertFalse(((View)field(activity,"copy")).isEnabled());
+    }
+    @Test public void blankCoverDoesNotDisableWholeBookSearchAndBlankPageCannotCopy() throws Exception {
+        Book b=book(null);
+        try(com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(new File(b.path))){
+            doc.getPage(0).setContents(new com.tom_roush.pdfbox.pdmodel.common.PDStream(doc));
+            File edited=new File(context.getCacheDir(),"mixed.pdf");doc.save(edited);Files.copy(edited.toPath(),new File(b.path).toPath(),StandardCopyOption.REPLACE_EXISTING);
+        }
+        DocumentReaderActivity activity=launch(b);View root=activity.getWindow().getDecorView();
+        waitFor(()->button(root,"搜索").isEnabled());assertFalse(((View)field(activity,"copy")).isEnabled());
+        button(root,"下一页").performClick();waitFor(()->((DocumentLocator)field(activity,"position")).page==1);
+        assertTrue(((View)field(activity,"copy")).isEnabled());
+        button(root,"上一页").performClick();waitFor(()->((DocumentLocator)field(activity,"position")).page==0);
+        assertTrue(button(root,"搜索").isEnabled());assertFalse(((View)field(activity,"copy")).isEnabled());assertNoCapabilityNotice(root);
+    }
+    @Test public void extractionRestrictedPdfDisablesTextActionsWithoutExplanationPopup() throws Exception {
+        Book b=book(null);Files.copy(PdfDocumentTest.fixture(context,"restricted-capability.pdf","",false,true).toPath(),new File(b.path).toPath(),StandardCopyOption.REPLACE_EXISTING);
+        DocumentReaderActivity activity=launch(b);waitFor(()->field(field(activity,"pdfView"),"page")!=null);
+        View root=activity.getWindow().getDecorView();assertFalse(button(root,"搜索").isEnabled());assertFalse(((View)field(activity,"copy")).isEnabled());
+        call(activity,"setReaderMenus",new Class<?>[]{boolean.class},true);assertNoCapabilityNotice(root);assertTrue(button(root,"书签").isEnabled());
+    }
+    @Test public void imageOnlyEpubDisablesSearchAndCopyWithoutCapabilityNotice() throws Exception {
+        File source=new EpubDocumentTest().sample(null,"");File directory=new File(context.getFilesDir(),"books");directory.mkdirs();File target=new File(directory,"images.epub");
+        try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(source);java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(target))){
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=zip.entries();
+            while(entries.hasMoreElements()){
+                java.util.zip.ZipEntry entry=entries.nextElement();out.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                if(entry.getName().endsWith("z.xhtml")||entry.getName().endsWith("a.xhtml"))out.write("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='page.png'/></body></html>".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                else try(java.io.InputStream in=zip.getInputStream(entry)){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
+                out.closeEntry();
+            }
+            out.putNextEntry(new java.util.zip.ZipEntry("OPS/page.png"));out.write(java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII="));out.closeEntry();
+        }
+        Book b=new Book();b.id=88002;b.format="epub";b.title=b.sourceName="images.epub";b.path=target.getAbsolutePath();b.fileSize=target.length();b.encoding="UTF-8";assertTrue(database.saveBooks(List.of(b),null,0,0));
+        DocumentReaderActivity activity=launch(b);waitFor(()->field(activity,"epubView")!=null);
+        View root=activity.getWindow().getDecorView();assertFalse(button(root,"搜索").isEnabled());assertFalse(((View)field(activity,"copy")).isEnabled());assertTrue(button(root,"书签").isEnabled());assertNoCapabilityNotice(root);
+    }
     @Test public void opensOfflineAndCommitsOnlySuccessfulNavigationThenRestoresOnReopen() throws Exception {
         Book b = book(null); final DocumentReaderActivity activity = launch(b);
         waitFor(() -> field(field(activity, "pdfView"), "page") != null);

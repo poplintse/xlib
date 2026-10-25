@@ -23,6 +23,16 @@ import XCTest
         XCTFail("document flow timed out",file:file,line:line);throw DocumentError.unsupported("timeout")
     }
     private func webView(_ view:UIView) -> WKWebView? {if let web = view as? WKWebView {return web};for child in view.subviews {if let web = webView(child) {return web}};return nil}
+    private func waitForStyledWeb(in window: UIWindow, font: String) async throws -> WKWebView {
+        for _ in 0..<150 {
+            if let web = webView(window),
+               let ready = try? await web.evaluateJavaScript("typeof window.xlibHighlight==='function' && getComputedStyle(document.body).fontFamily.includes('\(font)')") as? Bool,
+               ready { return web }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("EPUB style and mapping did not finish loading")
+        throw DocumentError.unsupported("timeout")
+    }
     private func pdfView(_ view: UIView) -> PDFView? {
         if let pdf = view as? PDFView { return pdf }
         return view.subviews.lazy.compactMap { self.pdfView($0) }.first
@@ -187,7 +197,7 @@ import XCTest
         XCTAssertEqual(model.formal, formal); XCTAssertEqual(model.readAt, time)
     }
     func testEPUBOfflineResourcesReflowSelectionTemporarySearchAndReopen() async throws {
-        let (root,database,store,sync) = try context();defer{try? FileManager.default.removeItem(at:root)}
+        let (root,database,store,sync) = try context();defer{database.closeForTesting();try? FileManager.default.removeItem(at:root)}
         let book = try await store.importBook(from:fixture("reflow.epub"))
         XCTAssertEqual(book.format,"epub");XCTAssertEqual(book.updatedAt.timeIntervalSince1970,0)
         let model = DocumentReaderModel(book:book,store:store,sync:sync);await model.open()
@@ -206,9 +216,8 @@ import XCTest
         XCTAssertEqual(larger.fontName,"Songti SC")
         window.rootViewController = UIHostingController(rootView:EPUBReadingSurface(document:document,model:model,settings:larger,link:{_ in}))
         model.reflow()
-        try await Task.sleep(for:.milliseconds(500))
+        let changedWeb = try await waitForStyledWeb(in: window, font: "Songti SC")
         XCTAssertEqual(model.readAt,time);XCTAssertEqual(model.formal?.unit,0)
-        let changedWeb = try XCTUnwrap(webView(window))
         let family = try await changedWeb.evaluateJavaScript("getComputedStyle(document.body).fontFamily") as? String
         XCTAssertTrue(family?.contains("Songti SC") == true)
         _ = try await changedWeb.evaluateJavaScript("window.xlibHighlight(9,2)")
@@ -240,7 +249,7 @@ import XCTest
         reopened.close()
     }
     func testPasswordPDFRetryNavigateReopenAndOriginalEncryption() async throws {
-        let (root,database,store,sync) = try context();defer{try? FileManager.default.removeItem(at:root)}
+        let (root,database,store,sync) = try context();defer{database.closeForTesting();try? FileManager.default.removeItem(at:root)}
         let source = root.appending(path:"password.pdf")
         let plain = try XCTUnwrap(PDFDocument(url:fixture("text-rotated.pdf")))
         XCTAssertTrue(plain.write(to:source,withOptions:[.userPasswordOption:"fixture-password",.ownerPasswordOption:"fixture-owner"]))
@@ -266,7 +275,7 @@ import XCTest
         reopened.close()
     }
     func testTypedDatabaseIdentityBookmarksAndDeletionStaySeparateFromTXT() async throws {
-        let (root,database,store,_) = try context();defer{try? FileManager.default.removeItem(at:root)}
+        let (root,database,store,_) = try context();defer{database.closeForTesting();try? FileManager.default.removeItem(at:root)}
         let source = root.appending(path:"text.txt");try Data("你好😀旧版进度".utf8).write(to:source)
         let txt = try await store.importBook(from:source)
         try await store.saveProgress(bookID:txt.id,offset:6,updatedAt:Date(timeIntervalSince1970:100))

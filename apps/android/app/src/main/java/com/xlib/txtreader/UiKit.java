@@ -9,6 +9,7 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.Gravity;
@@ -16,8 +17,12 @@ import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.SeekBar;
+import android.widget.EditText;
 
 final class UiKit {
+    static final int TOUCH_TARGET = 48;
+    static final int DIALOG_RADIUS = 28;
+    static final int CONTROL_RADIUS = 16;
     static final int LIGHT_BACKGROUND = Color.rgb(246, 247, 244);
     static final int LIGHT_SURFACE = Color.rgb(255, 255, 252);
     static final int LIGHT_SURFACE_VARIANT = Color.rgb(232, 239, 236);
@@ -73,22 +78,42 @@ final class UiKit {
     static void styleIconButton(Context context, ImageButton button, int foreground,
                                 int container, int radiusDp) {
         button.setColorFilter(foreground);
-        button.setBackground(interactive(context, container, radiusDp,
+        button.setBackground(interactive(context, container, Math.max(CONTROL_RADIUS,radiusDp),
                 withAlpha(foreground, 30)));
         button.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
         button.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
+        button.setBackgroundTintList(null);
+        button.setMinimumWidth(dp(context, TOUCH_TARGET));
+        button.setMinimumHeight(dp(context, TOUCH_TARGET));
     }
 
     static void styleButton(Context context, Button button, int background, int foreground,
                             int radiusDp) {
-        button.setBackground(interactive(context, background, radiusDp,
+        button.setBackground(interactive(context, background, Math.max(CONTROL_RADIUS,radiusDp),
                 withAlpha(foreground, 28)));
+        button.setBackgroundTintList(null);
         button.setTextColor(foreground);
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans", Typeface.BOLD));
         button.setStateListAnimator(null);
-        button.setMinHeight(0);
-        button.setMinWidth(0);
+        button.setMinHeight(dp(context, TOUCH_TARGET));
+        button.setMinWidth(dp(context, TOUCH_TARGET));
+        button.setMinimumHeight(dp(context, TOUCH_TARGET));
+        button.setMinimumWidth(dp(context, TOUCH_TARGET));
+    }
+
+    static void styleInput(Context context, EditText input, boolean dark) {
+        input.setTextColor(dark ? DARK_TEXT : LIGHT_TEXT);
+        input.setHintTextColor(dark ? DARK_MUTED : LIGHT_MUTED);
+        input.setTextSize(16);
+        input.setMinHeight(dp(context, 56));
+        input.setPadding(dp(context,16),dp(context,8),dp(context,16),dp(context,8));
+        StateListDrawable outlines=new StateListDrawable();
+        int surface=dark?DARK_SURFACE_VARIANT:LIGHT_SURFACE_VARIANT;
+        outlines.addState(new int[]{android.R.attr.state_focused},roundedStroke(context,surface,dark?DARK_ACCENT:LIGHT_ACCENT,CONTROL_RADIUS,2));
+        outlines.addState(new int[]{},roundedStroke(context,surface,dark?DARK_MUTED:LIGHT_MUTED,CONTROL_RADIUS,1));
+        input.setBackground(outlines);
+        input.setBackgroundTintList(null);
     }
 
     static void styleTitle(TextView view, int color, float sizeSp) {

@@ -51,10 +51,14 @@ struct EPUBReadingSurface: UIViewRepresentable {
         case "Menlo","monospace":font = "'Menlo',monospace"
         default:font = "-apple-system,sans-serif"
         }
-        // Defer offscreen paragraph layout while preserving the full DOM and text coordinates.
-        let longChapterStyle = chapter.text.utf16.count > 262_144 ? "body>p{content-visibility:auto;contain-intrinsic-size:auto 100px}" : ""
+        let longChapter = chapter.text.utf16.count > 262_144
+        let chunkKindle = document.isKindle && longChapter
+        // Per-paragraph containment makes WebKit repeatedly rebuild layout on
+        // jumps. Only coarse display blocks use deferred layout. The script
+        // leaves styled/structurally complex EPUB publications untouched.
+        let longChapterStyle = longChapter ? ".xlib-text-chunk{content-visibility:auto;contain-intrinsic-size:auto 100px}" : ""
         let html = """
-        <!doctype html><html data-xlib-generation="\(page.id.uuidString)"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src xlib-book: data:;style-src 'unsafe-inline' xlib-book:;font-src xlib-book:;script-src 'none';connect-src 'none';form-action 'none';"><style>html{background:\(dark ? "#17201b" : "#f7f8f4")!important;color:\(dark ? "#e5ece7" : "#19271f")!important}body{margin:\(document.isKindle ? "0" : "8px");padding:\(document.isKindle ? "16px 20px" : "16px");text-align:\(document.isKindle ? "justify" : "start");overflow-wrap:anywhere;font-size:\(settings.fontSize)px!important;line-height:\(1+settings.lineSpacing/settings.fontSize)!important;font-family:\(font)!important}html body p,html body div,html body span{font-size:inherit!important;line-height:inherit!important;font-family:inherit!important}body,p,div,span{color:inherit!important;background-color:transparent!important}img{max-width:100%;height:auto}\(longChapterStyle)</style></head>\(chapter.html)</html>
+        <!doctype html><html data-xlib-generation="\(page.id.uuidString)" data-xlib-chunk-text="\(chunkKindle)" data-xlib-group-paragraphs="\(longChapter && !document.isKindle)"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src xlib-book: data:;style-src 'unsafe-inline' xlib-book:;font-src xlib-book:;script-src 'none';connect-src 'none';form-action 'none';"><style id="xlib-reader-style">html{background:\(dark ? "#17201b" : "#f7f8f4")!important;color:\(dark ? "#e5ece7" : "#19271f")!important}body{margin:\(document.isKindle ? "0" : "8px");padding:\(document.isKindle ? "16px 20px" : "16px");text-align:\(document.isKindle ? "justify" : "start");overflow-wrap:anywhere;font-size:\(settings.fontSize)px!important;line-height:\(1+settings.lineSpacing/settings.fontSize)!important;font-family:\(font)!important}html body p,html body div,html body span{font-size:inherit!important;line-height:inherit!important;font-family:inherit!important}body,p,div,span{color:inherit!important;background-color:transparent!important}img{max-width:100%;height:auto}\(longChapterStyle)</style></head>\(chapter.html)</html>
         """
         web.loadHTMLString(html,baseURL:URL(string:"xlib-book://book.xlib.invalid/"+chapter.resource))
     }
@@ -138,12 +142,14 @@ struct EPUBReadingSurface: UIViewRepresentable {
         }
         func position() {
             guard let command, let offset = document.localOffset(for: command.locator) else {return}
-            var script = "window.getSelection().removeAllRanges();window.xlibGo(\(offset))"
+            var script = "window.getSelection().removeAllRanges();window.xlibGo(\(offset));if(window.xlibStabilize)await window.xlibStabilize(\(offset))"
             if let range = command.highlight {script += ";window.xlibHighlight(\(range.location),\(range.length))"}
-            web?.evaluateJavaScript(script) {[weak self] _,error in
+            web?.callAsyncJavaScript(script,arguments:[:],in:nil,in:.page) {[weak self] result in
                 guard let self,self.command?.id == command.id else {return}
-                self.restoring = false;self.model.rendererCompleted(command.id,success:error == nil)
-                self.web?.accessibilityIdentifier = error == nil ? "document.content.ready" : "document.content.failed"
+                let success:Bool
+                switch result {case .success: success = true;case .failure: success = false}
+                self.restoring = false;self.model.rendererCompleted(command.id,success:success)
+                self.web?.accessibilityIdentifier = success ? "document.content.ready" : "document.content.failed"
                 if let chapter = self.document.chapterIndex(for:command.locator) {
                     self.web?.accessibilityValue = "第 \(chapter+1) 章"
                 }
@@ -215,7 +221,84 @@ struct EPUBReadingSurface: UIViewRepresentable {
     private static let interactionScript = """
     window.xlibTurn=function(delta){var edge=delta<0?window.scrollY<=1:window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-1;if(edge)return {edge:true};window.scrollBy(0,delta*window.innerHeight*0.85);return {edge:false,offset:window.xlibOffset()};};
     """
-    static let script = interactionScript + """
+    // Kindle's canonical HTML is one pre-wrapped div. Split its presentation
+    // into newline-aligned blocks BEFORE building the UTF-16 text-node index.
+    // No text/whitespace is inserted or removed, and links/images keep their
+    // original elements. Source HTML, canonical hashes and persisted anchors
+    // are never changed. Plain, unstyled EPUB paragraphs can be grouped while
+    // retaining their original elements. Publisher CSS or complex structure
+    // disables EPUB grouping to preserve child selectors, counters and layout.
+    static let layoutChunkScript = """
+    (function(){
+      var kindle=document.documentElement.getAttribute('data-xlib-chunk-text')==='true';
+      var epub=document.documentElement.getAttribute('data-xlib-group-paragraphs')==='true';
+      if(!kindle&&!epub)return;
+      if(epub){
+        var readerStyle=document.head.querySelector('style');
+        if(!readerStyle||readerStyle.id!=='xlib-reader-style'||Array.from(document.querySelectorAll('style')).some(s=>s!==readerStyle)||document.querySelector('link[rel~=stylesheet],[style]'))return;
+        if(!document.body.children.length||Array.from(document.body.children).some(n=>! /^(P|H[1-6])$/.test(n.tagName)))return;
+      }
+      var root=kindle?document.body.firstElementChild:document.body;if(!root||(kindle&&root.tagName!=='DIV'))return;
+      var fragment=document.createDocumentFragment(),block=null,size=0;
+      function append(node){
+        if(!block){block=document.createElement('div');block.className='xlib-text-chunk';fragment.appendChild(block);}
+        block.appendChild(node);size+=(node.textContent||'').length;
+      }
+      for(var node of Array.from(root.childNodes)){
+        if(node.nodeType!==Node.TEXT_NODE||epub){
+          if(epub&&size>=8192){block=null;size=0;}
+          append(node);continue;
+        }
+        var text=node.data,start=0;
+        while(start<text.length){
+          var end=text.indexOf('\\n',start+Math.max(1,8192-size));
+          end=end<0?text.length:end+1;
+          append(document.createTextNode(text.slice(start,end)));start=end;
+          if(size>=8192&&text[end-1]==='\\n'){block=null;size=0;}
+        }
+      }
+      root.replaceChildren(fragment);
+      var forced=[];
+      window.xlibStabilize=function(offset){
+        var token={};window.xlibRestoreToken=token;
+        var sum=0,target=null,local=0;
+        for(var text of window.xlibNodes){
+          if(sum+text.length>offset){target=text;local=offset-sum;break;}sum+=text.length;
+        }
+        if(!target)return Promise.resolve();
+        for(var old of forced)old.style.contentVisibility='auto';forced=[];
+        var chunk=target.parentElement.closest('.xlib-text-chunk');
+        if(chunk){
+          var previous=chunk.previousElementSibling,next=chunk.nextElementSibling;
+          forced.push(chunk);
+          for(var i=0;i<2;i++){
+            if(previous){forced.push(previous);previous=previous.previousElementSibling;}
+            if(next){forced.push(next);next=next.nextElementSibling;}
+          }
+          for(var current of forced)current.style.contentVisibility='visible';
+        }
+        var range=document.createRange();range.setStart(target,local);range.setEnd(target,Math.min(target.length,local+1));
+        return new Promise(function(resolve,reject){
+          var attempts=0,stable=0;
+          function restore(){
+            if(window.xlibRestoreToken!==token){resolve();return;}
+            window.xlibGo(offset);
+            requestAnimationFrame(function(){
+              if(window.xlibRestoreToken!==token){resolve();return;}
+              var top=range.getBoundingClientRect().top;
+              var bottom=window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-1;
+              if(Math.abs(top-16)<1||(bottom&&top>=16&&top<window.innerHeight))stable++;else stable=0;
+              if(stable>=2){resolve();return;}
+              if(++attempts>=30){reject(new Error('Content anchor did not settle'));return;}
+              restore();
+            });
+          }
+          restore();
+        });
+      };
+    })();
+    """
+    static let script = interactionScript + layoutChunkScript + """
     (function(){var id=document.documentElement.getAttribute('data-xlib-generation');if(!id)return;var nodes=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){return /^(SCRIPT|STYLE)$/.test(n.parentNode.tagName)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT;}}),n;while(n=walk.nextNode())nodes.push(n);window.xlibNodes=nodes;function at(offset,end){var sum=0;for(var i=0;i<nodes.length;i++){var n=nodes[i];if(sum+n.length>offset||(end&&sum+n.length===offset)||i===nodes.length-1)return [n,Math.max(0,Math.min(n.length,offset-sum))];sum+=n.length;}return null;}window.xlibOffset=function(){var r=document.caretRangeFromPoint(12,20);if(!r)return -1;var sum=0;for(var i=0;i<nodes.length;i++){if(nodes[i]===r.startContainer)return sum+r.startOffset;sum+=nodes[i].length;}return -1;};window.xlibGo=function(offset){var p=at(offset);if(!p)return;p[0].parentElement.scrollIntoView({block:"start"});var r=document.createRange();r.setStart(p[0],p[1]);r.setEnd(p[0],Math.min(p[0].length,p[1]+1));var b=r.getBoundingClientRect();window.scrollTo(0,window.scrollY+b.top-16);};window.xlibHighlight=function(offset,length){var a=at(offset),b=at(offset+length,true);if(!a||!b)return;var r=document.createRange();r.setStart(a[0],a[1]);r.setEnd(b[0],b[1]);var s=window.getSelection();s.removeAllRanges();s.addRange(r);};document.addEventListener('selectionchange',function(){window.webkit.messageHandlers.xlib.postMessage({id:id,selected:String(window.getSelection())});});window.webkit.messageHandlers.xlib.postMessage({id:id,ready:nodes.map(function(n){return n.data;}).join('')});})();
     """
 }

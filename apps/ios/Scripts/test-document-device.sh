@@ -2,12 +2,17 @@
 # Run from any directory. Generated documents never enter the normal book library.
 set -eu
 root="$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)"
+if [ "${1:-}" != --build-locked ]; then
+    mkdir -p "$root/artifacts/.build"
+    exec ruby "$root/scripts/with-build-lock.rb" "$root/artifacts/.build/ios-build.lock" sh "$0" --build-locked
+fi
 device="${XLIB_IOS_DEVICE_UDID:?Set the connected test iPhone UDID}"
 team="${XLIB_IOS_DEVELOPMENT_TEAM:?Set the existing development team}"
 runs="${XLIB_DOCUMENT_PERF_RUNS:-3}"
 output="${XLIB_DOCUMENT_DEVICE_OUTPUT:-$root/artifacts/ios-document-device}"
-derived="$output/derived-data"
+derived="${XLIB_DOCUMENT_DERIVED_DATA:-$output/derived-data}"
 mkdir -p "$output"
+python3 "$root/apps/ios/Scripts/test-document-summary.py"
 python3 "$root/scripts/document-performance.py" generate > "$output/fixtures.log"
 if [ "${XLIB_DOCUMENT_DEVICE_PREBUILT:-0}" != 1 ]; then
     sh "$root/scripts/prepare-build-version.sh" ios
@@ -42,7 +47,11 @@ xcodebuild -project "$root/apps/ios/XLibReader.xcodeproj" -scheme XLibReader \
     -derivedDataPath "$derived" -resultBundlePath "$output/MixedSessions.xcresult" \
     -parallel-testing-enabled NO -only-testing:XLibReaderTests/DocumentPerformanceTests/testRepeatedMixedDocumentSessions \
     DEVELOPMENT_TEAM="$team" ENABLE_TESTABILITY=YES test-without-building > "$output/MixedSessions.log" 2>&1
-python3 "$root/apps/ios/Scripts/summarize-document-device.py" "$output" --runs "$runs"
+if [ -n "${XLIB_DOCUMENT_DEVICE_BUDGET:-}" ]; then
+    python3 "$root/apps/ios/Scripts/summarize-document-device.py" "$output" --runs "$runs" --budget "$XLIB_DOCUMENT_DEVICE_BUDGET"
+else
+    python3 "$root/apps/ios/Scripts/summarize-document-device.py" "$output" --runs "$runs" --require-display-capture
+fi
 # Keep the original simulator measurements and reports intact. Each xcresult also
 # contains one JSON attachment per run, including sampled app memory and timings.
 printf 'Physical-device results: %s\n' "$output"

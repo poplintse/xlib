@@ -164,26 +164,30 @@ function parseTree(html) {
 
 // Canonicalization is intentionally independent of browser HTML repair/innerText.
 function canonicalize(html, resource = () => null) {
-    const tree = parseTree(html), anchors = {}, links = [], maps = [], parts = [];
-    let text = '', pendingBreak = false, pendingSpace = null, renderedSize = 0;
+    const tree = parseTree(html), anchors = {}, links = [], maps = [], parts = [], textParts = [];
+    // Never inspect a growing rope/string on every whitespace boundary. On
+    // JavaScriptCore that repeatedly flattened/scanned the complete prefix.
+    // UTF-16 length + final code unit preserve the existing profile exactly.
+    let textLength = 0, textTail = '', pendingBreak = false, pendingSpace = null, renderedSize = 0;
     const skip = new Set(['head','script','style','iframe','object','embed','form','input','button','audio','video','noscript','template','svg','math']);
     const blocks = new Set(['p','div','section','article','header','footer','main','nav','aside','h1','h2','h3','h4','h5','h6','li','ul','ol','blockquote','pre','table','tr','hr']);
     function emit(value, start, end, kind = 'text', markup) {
         if (!value) return;
         globalThis.xlibStep();
         if (maps.length >= 200000) fail('Kindle 文本映射超过限额');
-        const offset = text.length;
-        text += value;
-        if (text.length > MAX_TEXT) fail('Kindle 规范正文超过限额');
-        maps.push({ textStart: offset, textEnd: text.length, sourceStart: start, sourceEnd: end, kind });
+        const offset = textLength;
+        textLength += value.length;
+        textParts.push(value);textTail = value.slice(-1);
+        if (textLength > MAX_TEXT) fail('Kindle 规范正文超过限额');
+        maps.push({ textStart: offset, textEnd: textLength, sourceStart: start, sourceEnd: end, kind });
         const rendered = markup ?? escape(value);
         renderedSize += rendered.length;
         if (renderedSize > MAX_TEXT * 2) fail('Kindle 显示正文超过限额');
         parts.push(rendered);
     }
     function flush() {
-        if (pendingBreak) { if (text && !text.endsWith('\n')) emit('\n', -1, -1, 'separator'); pendingBreak = false; pendingSpace = null; }
-        else if (pendingSpace) { if (text && !/\s$/.test(text)) emit(' ', ...pendingSpace, 'space'); pendingSpace = null; }
+        if (pendingBreak) { if (textLength && textTail !== '\n') emit('\n', -1, -1, 'separator'); pendingBreak = false; pendingSpace = null; }
+        else if (pendingSpace) { if (textLength && !/\s/.test(textTail)) emit(' ', ...pendingSpace, 'space'); pendingSpace = null; }
     }
     function walk(node, pre = false, link = null) {
         globalThis.xlibStep();
@@ -214,7 +218,7 @@ function canonicalize(html, resource = () => null) {
         if (block || node.name === 'br') { pendingBreak = true; pendingSpace = null; }
         if (node.attrs.id || node.attrs.name || node.attrs.aid) {
             flush();
-            for (const id of [node.attrs.id, node.attrs.name, node.attrs.aid].filter(Boolean)) if (!(id in anchors)) anchors[id] = text.length;
+            for (const id of [node.attrs.id, node.attrs.name, node.attrs.aid].filter(Boolean)) if (!(id in anchors)) anchors[id] = textLength;
         }
         if (node.name === 'img') {
             flush(); const path = resource(node.attrs);
@@ -231,7 +235,7 @@ function canonicalize(html, resource = () => null) {
         if (block) { pendingBreak = true; pendingSpace = null; }
     }
     walk(tree);
-    return { text, html: `<div style="white-space:pre-wrap">${parts.join('')}</div>`, anchors, maps, links };
+    return { text: textParts.join(''), html: `<div style="white-space:pre-wrap">${parts.join('')}</div>`, anchors, maps, links };
 }
 
 function parse(source, isCancelled = () => false) {

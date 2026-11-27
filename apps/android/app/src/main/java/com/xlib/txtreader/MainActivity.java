@@ -194,7 +194,6 @@ public class MainActivity extends Activity {
     private LinearLayout readerBottomBar;
     private TextView pageIndicator;
     private Button progressButton;
-    private final List<View> progressStepButtons = new ArrayList<>();
     private ImageButton keepScreenOnButton;
     private ImageButton autoPageButton;
     private LinearLayout seekPanel;
@@ -1157,7 +1156,6 @@ public class MainActivity extends Activity {
         fittedReaderFontSize = -1f;
         fittedReaderVisibleHeight = -1;
         readerContainerWidth = -1;
-        progressStepButtons.clear();
         int readerTheme = appTheme();
         applyWindowColors(readerTheme);
         applyKeepScreenOn(readingKeepScreenOn());
@@ -1223,10 +1221,6 @@ public class MainActivity extends Activity {
             readerMenusOpen = true;
             showReader(book);
         });
-        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        themeLp.leftMargin = dp(4);
-        readerTopBar.addView(theme, themeLp);
-
         keepScreenOnButton = makeIconButton();
         keepScreenOnButton.setImageResource(R.drawable.ic_screen_lock);
         keepScreenOnButton.setOnClickListener(v -> {
@@ -1420,12 +1414,10 @@ public class MainActivity extends Activity {
         seekPanel.setVisibility(View.GONE);
         LinearLayout seekRow = new LinearLayout(this);
         seekRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView seekPercentage = new TextView(this);
+        TextView seekPercentage = ReaderChrome.seekPercentage(this);
         seekPercentage.setTextColor(menuFg);
-        seekPercentage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        seekPercentage.setGravity(Gravity.CENTER_VERTICAL);
-        seekPercentage.setSingleLine(true);
-        seekRow.addView(seekPercentage, new LinearLayout.LayoutParams(dp(58), dp(48)));
+        seekRow.addView(seekPercentage, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         seekBar = new SeekBar(this);
         seekBar.setContentDescription("阅读进度");
         UiKit.styleReaderSeekBar(this, seekBar, darkTheme);
@@ -1456,7 +1448,8 @@ public class MainActivity extends Activity {
         end.setTextColor(menuMuted);
         end.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         end.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        seekRow.addView(end, new LinearLayout.LayoutParams(dp(52), dp(48)));
+        seekRow.addView(end, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         seekPanel.addView(seekRow);
 
         readerBottomBar.addView(seekPanel);
@@ -1484,7 +1477,6 @@ public class MainActivity extends Activity {
 
         LinearLayout progressControls = new LinearLayout(this);
         progressControls.setGravity(Gravity.CENTER_VERTICAL);
-        progressControls.setPadding(dp(4), dp(4), dp(4), dp(4));
         progressControls.setBackground(UiKit.rounded(this,
                 darkTheme ? UiKit.DARK_SURFACE_VARIANT : UiKit.LIGHT_SURFACE_VARIANT, 15));
 
@@ -1496,29 +1488,31 @@ public class MainActivity extends Activity {
         progressButton.setPadding(0, 0, 0, 0);
         UiKit.styleButton(this, progressButton, Color.TRANSPARENT, menuFg, 11);
         progressButton.setOnClickListener(v -> toggleSeekPanel());
+        progressButton.setContentDescription("调整阅读进度");
+        progressControls.addView(progressButton, new LinearLayout.LayoutParams(0, dp(48), 1));
 
+        LinearLayout progressStepsRow = new LinearLayout(this);
+        progressStepsRow.setGravity(Gravity.CENTER);
+        seekPanel.addView(progressStepsRow);
         int[] progressIcons = {R.drawable.ic_progress_back, R.drawable.ic_progress_back_fine,
                 R.drawable.ic_progress_forward_fine, R.drawable.ic_progress_forward};
         String[] progressDescriptions = {"后退 1%", "后退 0.01%", "前进 0.01%", "前进 1%"};
         float[] progressSteps = {-1f, -0.01f, 0.01f, 1f};
         for (int i = 0; i < progressIcons.length; i++) {
-            if (i == 2) {
-                progressControls.addView(progressButton,
-                        new LinearLayout.LayoutParams(0, dp(48), 1));
-            }
             ImageButton step = makeIconButton();
             step.setImageResource(progressIcons[i]);
             step.setContentDescription(progressDescriptions[i]);
             UiKit.styleIconButton(this, step, menuFg, Color.TRANSPARENT, 11);
             step.setPadding(dp(6), dp(6), dp(6), dp(6));
             configureRepeatingProgressStep(step, progressSteps[i]);
-            step.setVisibility(View.GONE);
-            progressStepButtons.add(step);
-            progressControls.addView(step, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            progressStepsRow.addView(step, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
         LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(0, dp(48), 1);
         progressLp.leftMargin = dp(6);
         nav.addView(progressControls, progressLp);
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        themeLp.leftMargin = dp(4);
+        nav.addView(theme, themeLp);
         readerBottomBar.addView(nav);
 
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
@@ -3133,7 +3127,24 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(bg);
-        root.setPadding(dp(20), statusBarHeight() + dp(16), dp(20), navigationBarHeight() + dp(12));
+        int horizontalPadding = dp(20);
+        int topPadding = dp(16);
+        int bottomPadding = dp(12);
+        root.setPadding(horizontalPadding, topPadding, horizontalPadding, bottomPadding);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets occupied = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(horizontalPadding + occupied.left, topPadding + occupied.top,
+                        horizontalPadding + occupied.right, bottomPadding + occupied.bottom);
+            } else {
+                view.setPadding(horizontalPadding + insets.getSystemWindowInsetLeft(),
+                        topPadding + insets.getSystemWindowInsetTop(),
+                        horizontalPadding + insets.getSystemWindowInsetRight(),
+                        bottomPadding + insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -3242,6 +3253,7 @@ public class MainActivity extends Activity {
             return false;
         });
         setContentView(root);
+        root.requestApplyInsets();
         resultScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
             View content = resultScroll.getChildAt(0);
             if (content == null) return;
@@ -4211,30 +4223,13 @@ public class MainActivity extends Activity {
 
     private void toggleSeekPanel() {
         if (seekPanel != null) {
-            boolean show = seekPanel.getVisibility() != View.VISIBLE;
-            if (show) {
-                seekPanel.setVisibility(View.VISIBLE);
-                for (View stepButton : progressStepButtons) {
-                    stepButton.setVisibility(View.VISIBLE);
-                }
-                if (progressButton != null) {
-                    progressButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-                }
-            } else {
-                collapseSeekPanel();
-            }
+            seekPanel.setVisibility(seekPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             alignMenusToReaderViewport();
         }
     }
 
     private void collapseSeekPanel() {
         if (seekPanel != null) seekPanel.setVisibility(View.GONE);
-        for (View stepButton : progressStepButtons) {
-            stepButton.setVisibility(View.GONE);
-        }
-        if (progressButton != null) {
-            progressButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        }
     }
 
     private void configureRepeatingProgressStep(View button, float delta) {
@@ -4546,7 +4541,7 @@ public class MainActivity extends Activity {
         if (readerBottomBar == null || readerBottomBar.getVisibility() != View.VISIBLE) return 0;
         int height = readerBottomBar.getHeight();
         if (height > 0) return height;
-        int seekHeight = seekPanel != null && seekPanel.getVisibility() == View.VISIBLE ? dp(86) : 0;
+        int seekHeight = seekPanel != null && seekPanel.getVisibility() == View.VISIBLE ? dp(96) : 0;
         return seekHeight + dp(56) + dp(20);
     }
 

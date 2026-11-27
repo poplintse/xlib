@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "scope": "Engineering regression guard for the fixed, self-authored Release sample set on iPhone 15 Pro Max. Not a product SLA or acceptance for unmeasured devices, GPU or all publishers.",
+  "device_model": "iPhone16,2",
+  "max_thermal_state": 1,
+  "low_power_mode": false,
+  "limits": {
+    "import_ms": 15000,
+    "open_ms": 5000,
+    "first_display_ms": 5000,
+    "navigation_max_ms": 1500,
+    "cache_hit_jump_ms": 500,
+    "miss_ms": 2000,
+    "peak_app_mib": 640
+  },
+  "prefix_overrides": {
+    "comic": { "peak_app_mib": 320 },
+    "kindle": { "peak_app_mib": 320 },
+    "epub": { "peak_app_mib": 256 }
+  }
+}

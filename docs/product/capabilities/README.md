@@ -8,14 +8,16 @@ Status 只用 candidate / active / deprecated；Type 使用 Product Capability �
 
 Client Implementations 使用 implemented / partial / planned / unsupported；对应矩阵 done / partial / planned / unsupported。未评估的客户端不列入能力表，统一在矩阵标为 not-evaluated，不以 planned 暗示承诺。
 
+2026-10-29 iOS/公共部分新格式功能与固定设备工程验收已[交付](../plans/0.14.1-ios-delivery.md)。格式行保留 partial 的具体边界见各能力/矩阵；固定样本门槛已通过，不再笼统列为所有真机测试未做，也不外推为其他硬件或整版发布验收。
+
 ## Active
 
-- [CAP-LIBRARY](library.md)：本地书库；当前 TXT，新格式随对应阅读能力交付。
-- [CAP-READING](reading.md)：离线阅读与按格式定义的位置恢复；当前 TXT 基线已实现。
+- [CAP-LIBRARY](library.md)：本地多格式书库；格式支持子集与对应阅读能力一致。
+- [CAP-READING](reading.md)：离线阅读与按格式定义的位置恢复；新增格式专项验收见对应能力。
 - [CAP-PDF-READING](pdf-reading.md)：PDF 版面阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
 - [CAP-EPUB-READING](epub-reading.md)：EPUB 内容阅读；产品方向已确认，Android 先行、iOS 后续，已有双端实现，性能与发布验收待完成。
-- [CAP-COMIC-READING](comic-reading.md)：0.14.1 第一批 CBZ/CBR 图片漫画阅读，双端 planned；无 OCR。
-- [CAP-KINDLE-READING](kindle-reading.md)：0.14.1 第二批无 DRM MOBI/AZW/AZW3 内容阅读，双端 planned。
+- [CAP-COMIC-READING](comic-reading.md)：0.14.1 第一批 CBZ/CBR 图片漫画阅读，双端 partial，已有实现及接续；无 OCR。
+- [CAP-KINDLE-READING](kindle-reading.md)：0.14.1 第二批无 DRM MOBI/AZW/AZW3 内容阅读，双端 partial，已有实现及接续。
 - [CAP-SEARCH](search.md)：书内搜索与临时阅读。
 - [CAP-TOC](toc.md)：目录生成与定位。
 - [CAP-BOOKMARK](bookmark.md)：本地书签。

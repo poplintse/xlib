@@ -60,5 +60,10 @@ make test-apple-shared
 ```
 
 The generated Apple resource bundle is checked byte-for-byte against these
-sources. Functionality, safety and simulator tests run now; connected-device
-performance and stress remain deferred by Decision 0020.
+sources. Physical iOS fixed-sample measurements and mixed-session stress were
+completed on 2026-10-28; see `docs/product/plans/0.14.1-ios-device-validation.md`.
+That run exposed repeated full-prefix whitespace scans. Canonicalization now
+accumulates pieces, UTF-16 length and the final code unit, then joins once;
+canonical output, mapping budgets and cancellation remain unchanged. Ten core
+tests cover the regression. Complete device budgets, broader publications and
+whole-version/Android-device acceptance remain separate from these results.

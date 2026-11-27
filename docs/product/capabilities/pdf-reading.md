@@ -4,7 +4,7 @@ Status: active
 Type: Product Capability
 Introduced From: 用户提出新增 PDF 文档阅读需求，并确认先 Android、验证后 iOS。
 
-当前双端已有支持子集实现及自动化验证，见 [验证记录](../plans/0.13.0-validation.md)。iOS 已完成六类大文档真机 Release 测量和连续切书测试，复杂真实文件、低端设备及完整内存/数值预算验收仍未完成，见 [真机记录](../plans/0.13.0-ios-device-validation.md)。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
+当前双端已有支持子集实现及自动化验证，见 [验证记录](../plans/0.13.0-validation.md)。iOS 六类大文档 Release 测量/切书已有[历史记录](../plans/0.13.0-ios-device-validation.md)，2026-10-29 又补首屏捕获、逐轮机型/哈希/温控和固定设备工程门槛，均已[通过](../plans/0.14.1-ios-delivery.md)。复杂真实文件、低端/其他硬件及完整进程族资源SLA仍不代签，不再表示所有量化预算未做。需求范围为 [多格式阅读方案](../multi-format-reading.md) 中的已确认范围。
 
 ## Purpose
 

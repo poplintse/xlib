@@ -125,17 +125,17 @@ public final class DocumentReaderActivity extends Activity {
         readerTopBar.addView(zoom,new LinearLayout.LayoutParams(0,dp(48),1));
         searchButton=addReaderIcon(readerTopBar,R.drawable.ic_search,"搜索",this::showSearch);
         ReaderChrome.enabled(searchButton,false);
-        themeButton=addReaderIcon(readerTopBar,dark?R.drawable.ic_sun:R.drawable.ic_moon,"切换阅读主题",()->{
-            dark=!dark;new ReadingPreferences(database).setAppTheme(dark?ReaderSettingsOptions.THEME_DARK:ReaderSettingsOptions.THEME_LIGHT);applyPdfTheme();if(epub!=null)navigate(position,false);
-        });
         keepAwakeButton=addReaderIcon(readerTopBar,R.drawable.ic_screen_lock,"保持屏幕常亮",()->{
             ReadingPreferences p=new ReadingPreferences(database);p.setReadingKeepScreenOn(!p.readingKeepScreenOn());applyKeepAwake();
         });
         addReaderIcon(readerTopBar,R.drawable.ic_settings,isEpub()?"排版":"PDF 裁边",()->{if(isEpub())preferences();else showPdfCrop();});
+        addReaderIcon(readerTopBar,R.drawable.ic_more,"阅读设置",()->AppDialogs.builder(this,dark).setTitle(book.title)
+                .setItems(new String[]{isEpub()?"排版":"PDF 裁边",isEpub()?"跳章":"跳页","书签","同步","返回书架"},(d,i)->{if(i==0){if(isEpub())preferences();else showPdfCrop();}else if(i==1)jump();else if(i==2)showBookmarks();else if(i==3)showSync();else finish();}).show());
         FrameLayout.LayoutParams top=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);top.setMargins(dp(12),dp(8),dp(12),0);readerChrome.addView(readerTopBar,top);
         readerBottomBar=ReaderChrome.menu(this,dark,false);
         seekPanel=new LinearLayout(this);seekPanel.setGravity(Gravity.CENTER_VERTICAL);seekPanel.setVisibility(View.GONE);
-        seekPercentage=new TextView(this);seekPercentage.setTextSize(13);seekPanel.addView(seekPercentage,new LinearLayout.LayoutParams(dp(58),dp(48)));
+        seekPercentage=ReaderChrome.seekPercentage(this);
+        seekPanel.addView(seekPercentage,new LinearLayout.LayoutParams(-2,dp(48)));
         seekBar=new SeekBar(this);seekBar.setContentDescription("阅读进度");UiKit.styleReaderSeekBar(this,seekBar,dark);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar bar,int value,boolean user){
@@ -149,10 +149,16 @@ public final class DocumentReaderActivity extends Activity {
         LinearLayout nav=new AdaptiveRow(this);addReaderIcon(nav,R.drawable.ic_toc,isEpub()?"目录":"跳页",()->{if(isEpub())showToc();else jump();});addReaderIcon(nav,R.drawable.ic_bookmark,"书签",this::showBookmarks);
         addReaderIcon(nav,R.drawable.ic_progress_back,isEpub()?"上一章":"上一页",()->step(-1));
         progressButton=button("",()->seekPanel.setVisibility(seekPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));progressButton.setContentDescription("调整阅读进度");progressButton.setTextSize(11);
+        progressButton.setSingleLine(true);
+        progressButton.setPadding(0, 0, 0, 0);
         progressButton.setOnLongClickListener(v->{jump();return true;});nav.addView(progressButton,new LinearLayout.LayoutParams(0,dp(48),1));
         addReaderIcon(nav,R.drawable.ic_progress_forward,isEpub()?"下一章":"下一页",()->step(1));
-        addReaderIcon(nav,R.drawable.ic_more,"阅读设置",()->AppDialogs.builder(this,dark).setTitle(book.title)
-                .setItems(new String[]{isEpub()?"排版":"PDF 裁边",isEpub()?"跳章":"跳页","书签","同步","返回书架"},(d,i)->{if(i==0){if(isEpub())preferences();else showPdfCrop();}else if(i==1)jump();else if(i==2)showBookmarks();else if(i==3)showSync();else finish();}).show());
+        themeButton = addReaderIcon(nav, dark ? R.drawable.ic_sun : R.drawable.ic_moon, "切换阅读主题", () -> {
+            dark = !dark;
+            new ReadingPreferences(database).setAppTheme(dark ? ReaderSettingsOptions.THEME_DARK : ReaderSettingsOptions.THEME_LIGHT);
+            applyPdfTheme();
+            if (epub != null) navigate(position, false);
+        });
         readerBottomBar.addView(nav);
         FrameLayout.LayoutParams bottom=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bottom.setMargins(dp(12),0,dp(12),dp(26));readerChrome.addView(readerBottomBar,bottom);
         selectionBar=ReaderChrome.menu(this,dark,true);
@@ -380,8 +386,9 @@ public final class DocumentReaderActivity extends Activity {
     private void updateStatus() {
         status.setText(locationLabel(position));
         if(progressButton!=null){
-            if(isEpub()&&epub==null){String value=String.format(Locale.getDefault(),"%.1f%%",position.progress()*100);progressButton.setText(value);seekPercentage.setText(value);return;}
-            progressButton.setText(String.format(Locale.getDefault(),"%d / %d\n%.1f%%",isEpub()?epub.chapterIndex(position)+1:position.page+1,isEpub()?epub.chapters.size():position.pageCount,position.progress()*100));
+            String percent = String.format(Locale.getDefault(), "%.1f%%", position.progress() * 100);
+            progressButton.setText(percent);
+            if(isEpub()&&epub==null){seekPercentage.setText(percent);return;}
             if(!seekTracking){seekBar.setMax(epub instanceof KindleDocument?position.textLength:Math.max(0,(isEpub()?epub.chapters.size():position.pageCount)-1));seekBar.setProgress(epub instanceof KindleDocument?position.textOffset:isEpub()?epub.chapterIndex(position):position.page);seekPercentage.setText(String.format(Locale.getDefault(),"%.1f%%",position.progress()*100));}
         }
     }

@@ -47,6 +47,12 @@ public struct KindleDocument: Sendable {
     public static let profile = "kindle-text-v1"
 
     public init(url: URL) throws {
+        // Background Swift tasks need an explicit lifetime for autoreleased
+        // JavaScriptCore bridge values, JSON strings and image metadata.
+        self = try autoreleasepool { try KindleDocument(parsing: url) }
+    }
+
+    private init(parsing url: URL) throws {
         try Task.checkCancellation()
         let before = try Self.sourceStamp(url)
         let handle = try FileHandle(forReadingFrom: url)
@@ -54,7 +60,8 @@ public struct KindleDocument: Sendable {
         guard let context = JSContext() else { throw DocumentError.unsupported("Kindle 解析器无法初始化") }
         var failure: String?
         context.exceptionHandler = { _, exception in failure = exception?.toString() ?? "Kindle 解析失败" }
-        let read: @convention(block) (Int, Int) -> JSValue? = { start, count in
+        let read: @convention(block) (Int, Int) -> JSValue? = { [weak context] start, count in
+            guard let context else { return nil }
             do {
                 try Task.checkCancellation()
                 guard start >= 0, count >= 0, count <= 16 * 1024 * 1024,
@@ -68,7 +75,8 @@ public struct KindleDocument: Sendable {
                 return JSValue(jsValueRef: array, in: context)
             } catch { failure = Task.isCancelled ? "CANCELLED" : error.localizedDescription; return nil }
         }
-        let decode: @convention(block) (JSValue, String, Bool) -> String? = { value, encoding, fatal in
+        let decode: @convention(block) (JSValue, String, Bool) -> String? = { [weak context] value, encoding, fatal in
+            guard let context else { return nil }
             guard let object = JSValueToObject(context.jsGlobalContextRef, value.jsValueRef, nil) else { return nil }
             let count = JSObjectGetTypedArrayByteLength(context.jsGlobalContextRef, object, nil)
             if count == 0 { return "" }
@@ -88,7 +96,8 @@ public struct KindleDocument: Sendable {
         context.setObject(decode, forKeyedSubscript: "xlibDecode" as NSString)
         context.setObject(cancelled, forKeyedSubscript: "xlibCancelled" as NSString)
         defer {
-            // Break the VM -> host callback -> VM ownership cycle.
+            // Drop globals proactively. Weak callback captures ensure that VM
+            // release does not have to wait for a JS garbage-collection cycle.
             for key in ["xlibRead", "xlibDecode", "xlibCancelled"] { context.setObject(nil, forKeyedSubscript: key as NSString) }
             context.exceptionHandler = nil
         }

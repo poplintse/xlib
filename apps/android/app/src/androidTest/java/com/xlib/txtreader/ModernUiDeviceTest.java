@@ -6,10 +6,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ScrollView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
@@ -59,13 +64,118 @@ public class ModernUiDeviceTest {
         invoke("showEditBookDialog",new Class<?>[]{Book.class},book);screenshot("modern-edit-dark.png");click("取消");
         invoke("showDeleteBookDialog",new Class<?>[]{Book.class},book);screenshot("modern-delete-dark.png");click("取消");
     }
-    @Test public void txtToolbarsKeepAllIconsInsideSurfaceWith48DpTargets()throws Exception{
+    @Test public void txtToolbarsFitOneTopRowAndKeepThemeAndProgressReachable()throws Exception{
         launch();invoke("openBook",new Class<?>[]{Book.class},book);
         // Reading may prepare its layout asynchronously before menus can be revealed.
         long end=SystemClock.uptimeMillis()+15000;View[] top={null};
         while(top[0]==null&&SystemClock.uptimeMillis()<end){instrument.runOnMainSync(()->{try{java.lang.reflect.Field field=MainActivity.class.getDeclaredField("readerTopBar");field.setAccessible(true);top[0]=(View)field.get(activity);}catch(Exception error){throw new AssertionError(error);}});Thread.sleep(40);}
-        assertNotNull(top[0]);invoke("showReaderMenus",new Class<?>[]{});screenshot("modern-txt-toolbar.png");
-        instrument.runOnMainSync(()->assertIcons(top[0]));
+        assertNotNull(top[0]);
+        invoke("showReaderMenus", new Class<?>[]{});
+        View bottom = readerView("readerBottomBar");
+        click("调整阅读进度");
+        screenshot("modern-txt-toolbar.png");
+        instrument.runOnMainSync(() -> {
+            int widthAt360Dp = View.MeasureSpec.makeMeasureSpec(UiKit.dp(context, 336), View.MeasureSpec.EXACTLY);
+            top[0].measure(widthAt360Dp, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            assertEquals("The top bar should fit in one row on a 360dp phone",
+                    UiKit.dp(context, 48) + top[0].getPaddingTop() + top[0].getPaddingBottom(),
+                    top[0].getMeasuredHeight());
+            top[0].requestLayout();
+            assertIcons(top[0]);
+            assertIcons(bottom);
+            assertNull(findControl(top[0], "切换到深色主题"));
+            assertNotNull(findControl(bottom, "切换到深色主题"));
+            assertNotNull(findControl(bottom, "前进 0.01%"));
+        });
+        click("切换到深色主题");
+        assertNotNull(findControl(readerView("readerBottomBar"), "切换到浅色主题"));
+    }
+
+    private View readerView(String fieldName) throws ReflectiveOperationException {
+        java.lang.reflect.Field field = MainActivity.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return (View) field.get(activity);
+    }
+
+    private View findControl(View view, String description) {
+        if (description.contentEquals(view.getContentDescription() == null ? "" : view.getContentDescription())) {
+            return view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) view;
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View found = findControl(parent.getChildAt(i), description);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+    @Test public void txtSearchResultsResizeWhenTheSystemKeyboardIsDismissed() throws Exception {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30);
+        launch();
+        invoke("openBook", new Class<?>[]{Book.class}, book);
+        invoke("openSearchPage", new Class<?>[]{});
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        EditText input = findView(root, EditText.class);
+        ScrollView results = findView(root, ScrollView.class);
+        assertNotNull(input);
+        assertNotNull(results);
+        int fullHeight = awaitSearchViewport(results, false, false);
+        instrument.runOnMainSync(() -> {
+            input.requestFocus();
+            input.setText("界面检查");
+            activity.getSystemService(InputMethodManager.class).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        });
+        awaitSearchViewport(results, true, false);
+        click("开始搜索");
+        int keyboardHeight = awaitSearchViewport(results, true, true);
+        assertTrue("Results should fit above the keyboard", keyboardHeight < fullHeight);
+
+        instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        int restoredHeight = awaitSearchViewport(results, false, true);
+        assertEquals("The same results should fill the available space again", fullHeight, restoredHeight);
+        assertEquals("界面检查", input.getText().toString());
+        assertTrue(results.isAttachedToWindow());
+    }
+
+    private int awaitSearchViewport(ScrollView results, boolean keyboard, boolean hasResults)
+            throws InterruptedException {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        int[] measurement = new int[4];
+        while (SystemClock.uptimeMillis() < deadline) {
+            instrument.runOnMainSync(() -> {
+                WindowInsets insets = results.getRootWindowInsets();
+                if (insets == null) return;
+                int bottomInsets = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime();
+                int[] origin = new int[2];
+                results.getLocationOnScreen(origin);
+                measurement[0] = results.getHeight();
+                measurement[1] = origin[1] + measurement[0];
+                measurement[2] = activity.getWindowManager().getCurrentWindowMetrics().getBounds().bottom
+                        - insets.getInsets(bottomInsets).bottom - UiKit.dp(context, 12);
+                measurement[3] = insets.isVisible(WindowInsets.Type.ime()) == keyboard
+                        && (!hasResults || ((ViewGroup) results.getChildAt(0)).getChildCount() > 0) ? 1 : 0;
+            });
+            if (measurement[3] == 1 && measurement[0] > 0
+                    && Math.abs(measurement[1] - measurement[2]) <= 1) return measurement[0];
+            Thread.sleep(40);
+        }
+        fail("Search viewport did not fit the window with keyboard " + keyboard
+                + ". Height, bottom, expected bottom and readiness: " + Arrays.toString(measurement));
+        return 0;
+    }
+
+    private static <T extends View> T findView(View view, Class<T> type) {
+        if (type.isInstance(view)) return type.cast(view);
+        if (view instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) view;
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                T found = findView(parent.getChildAt(i), type);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
     @Test public void realImportDuplicateSwipeEditAndLongPressDeleteCompleteLibraryFlow()throws Exception{
         launch();File input=new File(context.getCacheDir(),"书架流程.txt");try(FileOutputStream out=new FileOutputStream(input)){out.write("独立书架流程：导入、去重、改名和删除。\n".repeat(200).getBytes(StandardCharsets.UTF_8));}

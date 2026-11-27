@@ -1,6 +1,6 @@
 # XLib Sync API
 
-0.14.1 的 CBZ/CBR 和 Kindle 定位已扩展到 OpenAPI 和 Backend；2026-10-25 用户确认已部署，iOS 已通过真实服务器验证12个文档样本的同步/删除/恢复，见[线上验证](product/plans/0.14.1-live-backend-validation.md)。本轮发现并在源码修复业务限流被包装成500的问题，修复尚未部署，不能声称线上限流已经通过。Kindle 的参考正文算法、两端宿主与真实隔离 PostgreSQL 的测试见 [实施记录](product/plans/0.14.1-kindle-implementation.md)；此前六原包真正 Android↔iOS 五阶段接续已[通过](product/plans/0.14.1-kindle-cross-client-validation.md)，该临时服务记录不冒充线上双端接续。真机与整版发布验收仍独立保留。
+0.14.1 的 CBZ/CBR 和 Kindle 定位已扩展到 OpenAPI 和 Backend；2026-10-25 用户确认已部署，iOS 已通过真实服务器验证12个文档样本的同步/删除/恢复，见[线上验证](product/plans/0.14.1-live-backend-validation.md)。业务限流被包装成500的问题已修复，用户重新部署后，v1/v2第11次删除实测429及有效Retry-After，原生客户端失败用例补测通过。Kindle 的参考正文算法、两端宿主与真实隔离 PostgreSQL 的测试见 [实施记录](product/plans/0.14.1-kindle-implementation.md)；此前六原包真正 Android↔iOS 五阶段接续已[通过](product/plans/0.14.1-kindle-cross-client-validation.md)，该临时服务记录不冒充线上双端接续。真机与整版发布验收仍独立保留。
 
 [OpenAPI](../contracts/openapi.yaml) 是当前 HTTP 契约；基础路径 `/v1`。业务定义见 [进度同步](product/capabilities/progress-sync.md)、[同步身份](product/capabilities/sync-identity.md) 和 [单书云端删除](product/capabilities/cloud-data-control.md)。
 

@@ -24,7 +24,7 @@ final class PdfPageView extends View {
     private final Listener listener;
     private PdfDocument.Page page;
     private PdfCropSettings crop = PdfCropSettings.current();
-    private float zoom = 1, dx, dy, lastX, lastY, movement;
+    private float zoom = 1, dx, dy, lastX, lastY, movement, scaleFocusX, scaleFocusY;
     private int start = -1, end = -1, wordStart, wordEnd, handle;
     private boolean pinched;
     private int highlightStart=-1,highlightEnd;
@@ -62,8 +62,21 @@ final class PdfPageView extends View {
             }
         });
         scales = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
+                pinched = true;
+                scaleFocusX = detector.getFocusX(); scaleFocusY = detector.getFocusY();
+                return true;
+            }
             @Override public boolean onScale(ScaleGestureDetector detector) {
-                pinched = true; zoom = Math.max(1, Math.min(5, zoom * detector.getScaleFactor())); clampPan(); invalidate(); return true;
+                float pageX = (scaleFocusX - left()) / scale();
+                float pageY = (scaleFocusY - top()) / scale();
+                zoom = Math.max(1, Math.min(5, zoom * detector.getScaleFactor()));
+                scaleFocusX = detector.getFocusX(); scaleFocusY = detector.getFocusY();
+                // Keep the same document point under the moving two-finger center,
+                // including the left margin removed by asymmetric cropping.
+                dx += scaleFocusX - (left() + pageX * scale());
+                dy += scaleFocusY - (top() + pageY * scale());
+                clampPan(); invalidate(); return true;
             }
         });
     }
@@ -203,7 +216,14 @@ final class PdfPageView extends View {
                 if (Math.hypot(x - a.left, y - a.bottom) < density(24)) handle = 1;
                 else if (Math.hypot(x - b.right, y - b.bottom) < density(24)) handle = 2;
             }
-        } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && !scales.isInProgress()) {
+        } else if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
+            pinched = true; handle = 0;
+        } else if (event.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+            // Pointer indices can change when either finger lifts. Resume panning
+            // from the remaining finger rather than its pre-pinch coordinates.
+            int remaining = event.getActionIndex() == 0 ? 1 : 0;
+            lastX = event.getX(remaining); lastY = event.getY(remaining);
+        } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1 && !scales.isInProgress()) {
             if (start >= 0) {
                 int index = character(x, y);
                 if (index >= 0) {

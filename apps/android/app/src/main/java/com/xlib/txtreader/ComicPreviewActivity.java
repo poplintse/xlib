@@ -90,13 +90,12 @@ public final class ComicPreviewActivity extends Activity {
         top=ReaderChrome.menu(this,dark,true);
         LinearLayout zoom=new LinearLayout(this);zoom.addView(button("−","缩小漫画",()->pageView.zoomBy(.8f)),new LinearLayout.LayoutParams(dp(48),dp(48)));zoom.addView(button("+","放大漫画",()->pageView.zoomBy(1.25f)),new LinearLayout.LayoutParams(dp(48),dp(48)));top.addView(zoom,new LinearLayout.LayoutParams(0,dp(48),1));
         ReaderChrome.enabled(icon(top,R.drawable.ic_search,"搜索",()->{}),false);
-        theme=icon(top,dark?R.drawable.ic_sun:R.drawable.ic_moon,"切换阅读主题",()->{dark=!dark;new ReadingPreferences(database).setAppTheme(dark?ReaderSettingsOptions.THEME_DARK:ReaderSettingsOptions.THEME_LIGHT);applyTheme();});
         icon(top,R.drawable.ic_screen_lock,"保持屏幕常亮",()->{ReadingPreferences p=new ReadingPreferences(database);p.setReadingKeepScreenOn(!p.readingKeepScreenOn());keepAwake();});
         icon(top,R.drawable.ic_settings,"漫画阅读设置",this::settings);
         FrameLayout.LayoutParams topLayout=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);topLayout.setMargins(dp(12),dp(8),dp(12),0);chrome.addView(top,topLayout);
         bottom=ReaderChrome.menu(this,dark,false);
         seekPanel=new LinearLayout(this);seekPanel.setGravity(Gravity.CENTER_VERTICAL);seekPanel.setVisibility(View.GONE);
-        percentage=text(13);percentage.setGravity(Gravity.CENTER);seekPanel.addView(percentage,new LinearLayout.LayoutParams(dp(58),dp(48)));
+        percentage=ReaderChrome.seekPercentage(this);seekPanel.addView(percentage,new LinearLayout.LayoutParams(-2,dp(48)));
         seek=new SeekBar(this);seek.setContentDescription("阅读进度");seekPanel.addView(seek,new LinearLayout.LayoutParams(0,dp(48),1));bottom.addView(seekPanel);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar bar,int value,boolean user){if(count>0)percentage.setText(percent(value));}
@@ -107,12 +106,22 @@ public final class ComicPreviewActivity extends Activity {
         icon(nav,R.drawable.ic_toc,"跳页",this::jump);
         bookmarkButton=icon(nav,R.drawable.ic_bookmark,"书签",this::bookmarks);ReaderChrome.enabled(bookmarkButton,book!=null);
         icon(nav,R.drawable.ic_progress_back,"上一页",()->step(-1));
-        progress=button("","调整阅读进度",()->{if(ready)seekPanel.setVisibility(seekPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});progress.setTextSize(11);nav.addView(progress,new LinearLayout.LayoutParams(0,dp(48),1));
+        progress=button("","调整阅读进度",()->{if(ready)seekPanel.setVisibility(seekPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});progress.setTextSize(11);
+        progress.setSingleLine(true);
+        progress.setPadding(0, 0, 0, 0);
+        nav.addView(progress,new LinearLayout.LayoutParams(0,dp(48),1));
         icon(nav,R.drawable.ic_progress_forward,"下一页",()->step(1));
         icon(nav,R.drawable.ic_more,"阅读设置",this::settings);bottom.addView(nav);
         fit=button("适宽","切换适宽或整页",()->{pageView.fitWidth(!pageView.fitWidth());fit.setText(pageView.fitWidth()?"适宽":"整页");});
-        // Format-specific fitting uses the same menu/button styles as TXT.
-        bottom.addView(fit,new LinearLayout.LayoutParams(-1,dp(48)));
+        LinearLayout displayControls = new LinearLayout(this);
+        displayControls.setGravity(Gravity.CENTER_VERTICAL);
+        displayControls.addView(fit, new LinearLayout.LayoutParams(0, dp(48), 1));
+        theme = icon(displayControls, dark ? R.drawable.ic_sun : R.drawable.ic_moon, "切换阅读主题", () -> {
+            dark = !dark;
+            new ReadingPreferences(database).setAppTheme(dark ? ReaderSettingsOptions.THEME_DARK : ReaderSettingsOptions.THEME_LIGHT);
+            applyTheme();
+        });
+        bottom.addView(displayControls);
         returnToReading=button("返回正式阅读","返回正式阅读",()->{if(book==null||formal==null)return;DocumentLocator target=formal;navigate(target.page,target.y,false,null,success->{if(success){temporary=false;if(sync!=null)sync.temporary(false);returnToReading.setVisibility(View.GONE);}});});returnToReading.setVisibility(View.GONE);bottom.addView(returnToReading);
         FrameLayout.LayoutParams bottomLayout=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bottomLayout.setMargins(dp(12),0,dp(12),dp(26));chrome.addView(bottom,bottomLayout);
         setContentView(chrome);applyTheme();
@@ -216,7 +225,7 @@ public final class ComicPreviewActivity extends Activity {
     }
     private void syncDetails(){if(sync==null)return;AppDialogs.builder(this,dark).setTitle("阅读进度同步").setMessage(sync.message()).setPositiveButton("刷新",(d,w)->sync.refresh()).setNegativeButton("关闭",null).setNeutralButton("删除本书云端进度",(d,w)->AppDialogs.builder(this,dark).setTitle("删除本书云端进度？").setMessage("本地书籍和书签保留，成功后本次阅读暂停上传。").setNegativeButton("取消",null).setPositiveButton("删除",(confirm,which)->sync.delete()).show()).show();}
 
-    private void updateStatus(){if(page<0)return;String value=String.format(Locale.getDefault(),"第 %d / %d 页 · %s",page+1,count,percent(page));status.setText(value);progress.setText(String.format(Locale.getDefault(),"%d / %d\n%s",page+1,count,percent(page)));if(!tracking){seek.setProgress(page);percentage.setText(percent(page));}}
+    private void updateStatus(){if(page<0)return;String percent=percent(page);status.setText(String.format(Locale.getDefault(),"第 %d / %d 页 · %s",page+1,count,percent));progress.setText(percent);if(!tracking){seek.setProgress(page);percentage.setText(percent);}}
     private String percent(int index){return String.format(Locale.getDefault(),"%.1f%%",(index+1)*100d/Math.max(1,count));}
     private void jump(){if(ready)ReaderDialogs.jump(this,dark,page,count,target->navigate(target,0));}
     private void settings(){ReaderDialogs.choose(this,dark,"漫画阅读",book==null?new String[]{pageView.fitWidth()?"整页显示":"适宽显示",rtl?"阅读方向：从右向左":"阅读方向：从左向右","开源许可","返回书架"}:new String[]{pageView.fitWidth()?"整页显示":"适宽显示",rtl?"阅读方向：从右向左":"阅读方向：从左向右","同步","开源许可","返回书架"},i->{if(i==0){pageView.fitWidth(!pageView.fitWidth());fit.setText(pageView.fitWidth()?"适宽":"整页");}else if(i==1){rtl=!rtl;new ReadingPreferences(database).setComicRightToLeft(rtl);}else if(i==2&&book!=null)syncDetails();else if(i==(book==null?2:3))licenses();else finish();});}

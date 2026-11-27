@@ -16,6 +16,31 @@ import XCTest
         if let web = view as? WKWebView {return web}
         return view.subviews.lazy.compactMap{self.web(in:$0)}.first
     }
+    func testLongDisplayChunksPreserveUnicodeTextAndLinkElements() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addUserScript(WKUserScript(source:EPUBReadingSurface.layoutChunkScript,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        let web = WKWebView(frame:CGRect(x:0,y:0,width:390,height:844),configuration:configuration)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene:scene)
+        window.rootViewController = UIViewController();window.rootViewController!.view.addSubview(web);window.makeKeyAndVisible()
+        defer {web.stopLoading();configuration.userContentController.removeAllUserScripts();window.isHidden = true;window.rootViewController = nil}
+        let text = String(repeating:"DOCNEEDLE 中文 😀 e\u{301} original paragraph.\n",count:12000)
+        web.loadHTMLString("<html data-xlib-chunk-text='true'><body><div style='white-space:pre-wrap'>\(text)<a id='tail' href='#tail'>tail</a><span>\u{fffc}</span></div></body></html>",baseURL:nil)
+        var loaded = false
+        for _ in 0..<150 {
+            if (try? await web.evaluateJavaScript("document.readyState==='complete'&&document.querySelectorAll('.xlib-text-chunk').length>1")) as? Bool == true {loaded = true;break}
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        XCTAssertTrue(loaded)
+        let actual = try await web.evaluateJavaScript("document.body.textContent") as? String
+        XCTAssertEqual(actual,text+"tail\u{fffc}")
+        let href = try await web.evaluateJavaScript("document.getElementById('tail').getAttribute('href')") as? String
+        XCTAssertEqual(href,"#tail")
+        let copied = try await web.evaluateJavaScript("var a=document.querySelectorAll('.xlib-text-chunk'),left=a[0].lastChild,right=a[1].firstChild,r=document.createRange();r.setStart(left,left.length-20);r.setEnd(right,20);var s=getSelection();s.removeAllRanges();s.addRange(r);String(s)") as? String
+        let boundary = try await web.evaluateJavaScript("var a=document.querySelectorAll('.xlib-text-chunk');a[0].lastChild.data.slice(-20)+a[1].firstChild.data.slice(0,20)") as? String
+        XCTAssertEqual(copied,boundary,"Display chunks must not insert extra copied newlines")
+    }
     func testContentIdentificationAliasesAndRejectedDRMKeepExistingLibraryUntouched() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path:"KindleImport-\(UUID())")
         let database = testDatabase(root:root),store = LibraryStore(root:root,database:database)

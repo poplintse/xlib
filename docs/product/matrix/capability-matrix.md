@@ -4,8 +4,10 @@
 
 执行顺序于 2026-10-25 按用户 [0020 决定](../decisions/0020-defer-device-validation.md) 修订：需要 iPhone 的性能/压力/样本验收集中后置，不再阻塞 Kindle 开发；功能、界面及非设备安全回归继续。表中的 partial/planned 仍表示真实实现与验收状态，不因调整计划改成 done。
 
+2026-10-29 iOS/公共部分功能及固定设备工程验收已交付：17类各三轮、510次定位、60次切书与首屏捕获通过固定iPhone门槛，普通单元模拟器/真机各138通过、UI32/32、PG90项及普通检查通过，见[交付收口](../plans/0.14.1-ios-delivery.md)。下文后置设备项不再表示 iOS 全部未测或没有任何量化门槛；partial 保留的是完整进程资源/跨硬件SLA、复杂设备/语料、Android物理设备与完整版本出口等边界，不表示仍缺本端功能入口或公共核心。
+
 - done：当前代码覆盖已定义范围，不代表所有未知产品规则已解决。
-- partial：已实现一部分，或存在已知语义冲突/入口缺口。
+- partial：已实现一部分，存在已知语义冲突/入口缺口，或该格式承诺的专项质量出口尚未关闭；具体原因必须列明，不能将后者误写为功能完全未实现。
 - planned：有明确计划；不因 macOS 整体 planned 就把所有能力列为 planned。
 - unsupported：当前组件职责明确不提供该能力，不代表永久不可变。
 - not-evaluated：无明确范围判断；不能等同于不支持或计划实现。
@@ -28,7 +30,7 @@
 | [CAP-CLOUD-DATA-CONTROL](../capabilities/cloud-data-control.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | done |
 | [CAP-TEXT-COPY](../capabilities/text-copy.md) | active | done | done | not-evaluated | not-evaluated | not-evaluated | unsupported |
 
-0.14.1 新范围见 [需求分析](../plans/0.14.1.md)：CBZ/CBR → 无 DRM MOBI/AZW/AZW3，同批双端并行、公共部分由 iOS agent 负责、界面遵循本端 TXT 基线（R014-15）。两端漫画已实现正式导入/阅读/书签/恢复及 v2 同步，Backend v2/004 和真实 PG 已验证；[漫画五阶段联调](../plans/0.14.1-comic-cross-client-validation.md)补齐四原包 Android↔iOS 模拟器实际接续。Kindle 两端同源正文、交互、v5 存储、Backend/PG005、六原包坐标及[真实五阶段接续](../plans/0.14.1-kindle-cross-client-validation.md)均已有通过证据，见 [Kindle 实施记录](../plans/0.14.1-kindle-implementation.md)。格式能力保留 partial，表示物理设备性能/压力/样本与整版出口未关闭，不表示仍缺解析器或双向接续。既有通用能力行的 done 不代替新增格式专项验收，也不代表 0.14.1 已发布。两项阅读能力的 Backend unsupported 仅表示不承担正文阅读；漫画无 OCR/正文搜索/复制。更多语料和支持子集限制见 [漫画记录](../plans/0.14.1-comic-implementation.md)。
+0.14.1 新范围见 [需求分析](../plans/0.14.1.md)：CBZ/CBR → 无 DRM MOBI/AZW/AZW3，同批双端并行、公共部分由 iOS agent 负责、界面遵循本端 TXT 基线（R014-15）。两端漫画已实现正式导入/阅读/书签/恢复及 v2 同步，Backend v2/004 和真实 PG 已验证；[漫画五阶段联调](../plans/0.14.1-comic-cross-client-validation.md)补齐四原包 Android↔iOS 模拟器实际接续。Kindle 两端同源正文、交互、v5 存储、Backend/PG005、六原包坐标及[真实五阶段接续](../plans/0.14.1-kindle-cross-client-validation.md)均已有通过证据，见 [Kindle 实施记录](../plans/0.14.1-kindle-implementation.md)。格式能力保留 partial，表示完整设备预算、复杂样本与整版出口未关闭；iOS 固定真机样本已补测，不表示仍缺解析器、双向接续或所有真机证据。既有通用能力行的 done 不代替新增格式专项验收，也不代表 0.14.1 已发布。两项阅读能力的 Backend unsupported 仅表示不承担正文阅读；漫画无 OCR/正文搜索/复制。更多语料和支持子集限制见 [漫画记录](../plans/0.14.1-comic-implementation.md)。
 
 2026-10-23 静态核对发现的 iOS PDF 页内搜索起点和书首搜索回绕入口缺口（I01/I02）已按共同规则修复，CAP-SEARCH 的 iOS 状态恢复 done；见 [搜索补齐记录](../plans/0.13.0-ios-search-completion.md)。两端完成与剩余工作的统一入口见 [功能补齐清单](../plans/0.13.0-client-completion-review.md)。done 不表示复杂文件、性能预算及发布验收已完成。
 

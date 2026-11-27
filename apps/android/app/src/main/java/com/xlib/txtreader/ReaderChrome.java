@@ -6,6 +6,8 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.Locale;
 
 /** Shared reading surface and floating menu containers; content belongs to its format. */
 final class ReaderChrome extends FrameLayout {
@@ -32,6 +34,16 @@ final class ReaderChrome extends FrameLayout {
     static void enabled(View view, boolean enabled) {
         view.setEnabled(enabled);
         view.setAlpha(enabled ? 1f : .35f);
+    }
+    static TextView seekPercentage(Context context) {
+        TextView percentage = new TextView(context);
+        percentage.setTextSize(13);
+        percentage.setGravity(Gravity.CENTER_VERTICAL);
+        percentage.setSingleLine(true);
+        // Reserve the widest value so the slider stays under the finger as digits change.
+        String full = String.format(Locale.getDefault(), "%.1f%%", 100f);
+        percentage.setMinWidth((int) Math.ceil(percentage.getPaint().measureText(full)));
+        return percentage;
     }
     private static int dp(Context context, int value) { return UiKit.dp(context, value); }
 }

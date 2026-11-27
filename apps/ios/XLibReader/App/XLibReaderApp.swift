@@ -7,7 +7,7 @@ struct XLibReaderApp: App {
         let library: LibraryModel
         let sync: ProgressSyncCoordinator
         let store: LibraryStore
-        #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE
+        #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE || XLIB_DOCUMENT_DEVICE_PERFORMANCE
         let prepareFixture: (() async throws -> Void)?
         #endif
     }
@@ -16,6 +16,22 @@ struct XLibReaderApp: App {
 
     init() {
         do {
+            #if XLIB_DOCUMENT_DEVICE_PERFORMANCE
+            // A signed performance host must never open the daily library or
+            // Keychain, even during installation or a launch without test env.
+            let performanceID = UUID().uuidString
+            let performanceRoot = FileManager.default.temporaryDirectory.appending(path: "XLibDocumentHost-\(performanceID)")
+            let performanceDatabase = try LocalDatabase.open(root: performanceRoot, defaults: UserDefaults(suiteName: "com.xlib.documentperf.\(performanceID)")!)
+            let performanceStore = LibraryStore(root: performanceRoot, database: performanceDatabase)
+            startup = .success(StartupContext(
+                settings: SettingsStore(database: performanceDatabase),
+                library: LibraryModel(store: performanceStore),
+                sync: ProgressSyncCoordinator(api: .unconfigured, vault: .init(load: { nil }, save: { _ in }, clear: {}), connectivity: SyncConnectivityMonitor(started: false), database: performanceDatabase),
+                store: performanceStore,
+                prepareFixture: nil
+            ))
+            return
+            #else
             #if XLIB_P8_DEVICE_PERFORMANCE
             if let value = ProcessInfo.processInfo.environment["XLIB_P8_BULK_TEST_ID"],
                let id = UUID(uuidString: value) {
@@ -130,7 +146,7 @@ struct XLibReaderApp: App {
 
             let database = try LocalDatabase.open()
             let store = LibraryStore(database: database)
-            #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE
+            #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE || XLIB_DOCUMENT_DEVICE_PERFORMANCE
             startup = .success(StartupContext(
                 settings: SettingsStore(database: database),
                 library: LibraryModel(store: store),
@@ -145,6 +161,7 @@ struct XLibReaderApp: App {
                 sync: ProgressSyncCoordinator(database: database),
                 store: store
             ))
+            #endif
             #endif
         } catch {
             startup = .failure(error)
@@ -161,7 +178,7 @@ struct XLibReaderApp: App {
                         .tint(context.settings.settings.theme.accent)
                         .preferredColorScheme(context.settings.settings.theme.colorScheme)
                         .task {
-                            #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE
+                            #if DEBUG || XLIB_P8_DEVICE_PERFORMANCE || XLIB_DOCUMENT_DEVICE_PERFORMANCE
                             do { try await context.prepareFixture?() }
                             catch { assertionFailure("UI fixture setup failed: \(error)") }
                             #endif

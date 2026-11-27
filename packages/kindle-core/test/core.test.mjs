@@ -32,6 +32,38 @@ test('canonical HTML rules are independent of the host DOM, preserve Unicode/pre
     assert.ok(!/onerror|script|https:/.test(result.html));
     assert.ok(result.maps.some(x => x.kind === 'entity'));
 });
+test('long canonical text checks whitespace using only its final UTF-16 code unit', () => {
+    const paragraph = 'DOCNEEDLE 😀 e\u0301 ' + '0123456789abcdef'.repeat(32);
+    const html = '<p id="first">' + paragraph + '</p>' + ('<p>' + paragraph + '</p>').repeat(3999) + '<p id="last">End</p>';
+    const original = vm.runInContext('RegExp.prototype.test',sandbox);
+    let largestWhitespaceInput = 0;
+    sandbox.trackWhitespace = n => { largestWhitespaceInput = Math.max(largestWhitespaceInput,n); };
+    sandbox.savedRegExpTest = original;
+    vm.runInContext(`RegExp.prototype.test = function(value) { if(this.source==='\\\\s' || this.source==='\\\\s$')trackWhitespace(String(value).length);return savedRegExpTest.call(this,value); };`,sandbox);
+    // The instrumentation is a deterministic complexity assertion, not a
+    // fragile host wall-clock budget; real latency is measured on the phone.
+    try {
+        const result = core.canonicalize(html);
+        assert.equal(result.text, Array(4000).fill(paragraph).join('\n') + '\nEnd');
+        assert.equal(result.anchors.last,result.text.length-3);
+        assert.equal(largestWhitespaceInput,1);
+        assert.ok(result.maps.every(m => m.textEnd <= result.text.length));
+    } finally { vm.runInContext('RegExp.prototype.test = savedRegExpTest;delete savedRegExpTest;delete trackWhitespace;',sandbox); }
+});
+test('tail-only whitespace checks preserve Unicode whitespace and combining characters', () => {
+    for (const tail of ['\u00a0','\u2003','\u2028','\ufeff','\u0301','😀']) {
+        const result = core.canonicalize(`<p>A${tail} B</p>`);
+        assert.equal(result.text,`A${tail}${/\s/.test(tail.slice(-1)) ? '' : ' '}B`);
+    }
+});
+test('long input still honors mapping budgets and cancellation during canonicalization', () => {
+    const paragraph='<p>one two three four five six seven eight nine ten eleven twelve</p>';
+    assert.throws(() => core.canonicalize(paragraph.repeat(18000)),/映射超过限额/);
+    let cancel = false;
+    parse(mobi(),() => cancel);
+    cancel = true;
+    assert.throws(() => core.canonicalize(paragraph.repeat(4000)),/CANCELLED/);
+});
 test('declared publication cover and first embedded image produce local rebuildable cover resources', () => {
     const declared = parse(mobi(1,false,'<body>封面不在正文内</body>',true));
     assert.equal(declared.coverResource,'resources/0.png');

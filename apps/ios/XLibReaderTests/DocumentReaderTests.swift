@@ -403,6 +403,55 @@ import XCTest
         XCTAssertTrue(visible);XCTAssertEqual(model.formal,target);XCTAssertEqual(model.readAt,time)
     }
 
+    func testLongPlainEPUBGroupingPreservesTextLinksAndTailAnchorsButSkipsPublisherStyles() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene:scene);window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = UIViewController();window.makeKeyAndVisible()
+        defer {window.isHidden = true;window.rootViewController = nil}
+        let paragraph = "中文 👩‍💻 e\u{301} original paragraph."
+        let plain = (0..<1200).map {"<p id='p\($0)'>\(paragraph)</p>"}.joined()+"<p><a id='tail' href='#p0'>tail</a></p>"
+        var groupedCopy:String?
+        for mode in ["plain","style","inline","complex","colliding-style-id"] {
+            let configuration = WKWebViewConfiguration();configuration.websiteDataStore = .nonPersistent()
+            configuration.userContentController.addUserScript(WKUserScript(source:EPUBReadingSurface.script,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+            let web = WKWebView(frame:window.bounds,configuration:configuration);window.rootViewController!.view.addSubview(web)
+            defer {web.stopLoading();web.removeFromSuperview();configuration.userContentController.removeAllUserScripts()}
+            let style = mode == "style" ? "<style>body>p{margin-left:7px}</style>" : mode == "colliding-style-id" ? "<style id='xlib-reader-style'>body>p{margin-left:7px}</style>" : ""
+            let content = mode == "complex" ? "<section>\(plain)</section>" : plain
+            web.loadHTMLString("<html data-xlib-generation='regression' data-xlib-group-paragraphs='true'><head><meta name='viewport' content='width=device-width,initial-scale=1'><style id='xlib-reader-style'>body{margin:0;padding:16px}.xlib-text-chunk{content-visibility:auto;contain-intrinsic-size:auto 100px}</style>\(style)</head><body\(mode == "inline" ? " style='margin-left:7px'" : "")>\(content)</body></html>",baseURL:nil)
+            for _ in 0..<150 {
+                if (try? await web.evaluateJavaScript("!!window.xlibNodes")) as? Bool == true {break}
+                try await Task.sleep(for:.milliseconds(50))
+            }
+            let text = try await web.evaluateJavaScript("window.xlibNodes.map(n=>n.data).join('')") as? String
+            XCTAssertEqual(text,String(repeating:paragraph,count:1200)+"tail",mode)
+            let chunks = try await web.evaluateJavaScript("document.querySelectorAll('.xlib-text-chunk').length") as? Int
+            _ = try await web.evaluateJavaScript("window.xlibHighlight(8180,80)")
+            let copy = try await web.evaluateJavaScript("String(getSelection())") as? String
+            if mode == "plain" {groupedCopy = copy}
+            if mode == "style" {XCTAssertEqual(copy,groupedCopy,"Display-only grouping must preserve native paragraph copy separators")}
+            _ = try await web.evaluateJavaScript("getSelection().removeAllRanges()")
+            if mode == "plain" {
+                XCTAssertGreaterThan(try XCTUnwrap(chunks),1)
+                let offset = (try XCTUnwrap(text) as NSString).length-4
+                _ = try await web.callAsyncJavaScript("await window.xlibStabilize(\(offset))",arguments:[:],in:nil,contentWorld:.page)
+                let visible = try await web.evaluateJavaScript("var r=document.getElementById('tail').getBoundingClientRect();r.top>=0&&r.bottom<=innerHeight") as? Bool
+                XCTAssertEqual(visible,true,"Near-end anchors must settle at the clamped scroll bottom")
+                _ = try await web.callAsyncJavaScript("var old=window.xlibStabilize(10000);var latest=window.xlibStabilize(0);await Promise.all([old,latest])",arguments:[:],in:nil,contentWorld:.page)
+                // The persisted anchor is a text range, not the paragraph box
+                // (whose top differs by the font's line-box leading).
+                let top = try await web.evaluateJavaScript("var r=document.createRange(),n=document.getElementById('p0').firstChild;r.setStart(n,0);r.setEnd(n,1);r.getBoundingClientRect().top") as? Double
+                XCTAssertEqual(try XCTUnwrap(top),16,accuracy:1,"A superseded restore must not move the latest anchor")
+            } else {XCTAssertEqual(chunks,0,mode)}
+            let link = try await web.evaluateJavaScript("document.getElementById('tail').getAttribute('href')") as? String
+            XCTAssertEqual(link,"#p0",mode)
+            if mode == "style" || mode == "colliding-style-id" {
+                let margin = try await web.evaluateJavaScript("getComputedStyle(document.getElementById('p0')).marginLeft") as? String
+                XCTAssertEqual(margin,"7px",mode)
+            }
+        }
+    }
+
     func testPDFAndEPUBRemoteChoicePreviewDeletionPauseAndReopen() async throws {
         for name in ["text-rotated.pdf","reflow.epub"] {
             let server = DocumentSyncTestServer()

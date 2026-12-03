@@ -138,6 +138,75 @@ public class ModernUiDeviceTest {
         assertTrue(results.isAttachedToWindow());
     }
 
+    @Test public void txtReaderRestoresFullHeightAfterOpeningAResultWithKeyboardVisible()
+            throws Exception {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30);
+        launch();
+        invoke("openBook", new Class<?>[]{Book.class}, book);
+        invoke("showReaderMenusImmediately", new Class<?>[]{});
+        View initialViewport = readerView("readerRoot");
+        View initialToolbar = readerView("readerBottomBar");
+        int[] full = awaitReaderViewport(initialViewport, initialToolbar, 0, 0);
+        click("搜索当前书籍");
+
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        EditText input = findView(content, EditText.class);
+        ScrollView results = findView(content, ScrollView.class);
+        assertNotNull(input);
+        assertNotNull(results);
+        instrument.runOnMainSync(() -> {
+            input.requestFocus();
+            input.setText("界面检查");
+            activity.getSystemService(InputMethodManager.class).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        });
+        awaitSearchViewport(results, true, false);
+        click("开始搜索");
+        awaitSearchViewport(results, true, true);
+        int[] location = new int[2];
+        instrument.runOnMainSync(() -> {
+            View row = ((ViewGroup) results.getChildAt(0)).getChildAt(0);
+            row.getLocationOnScreen(location);
+            location[0] += row.getWidth() / 2;
+            location[1] += row.getHeight() / 2;
+        });
+        long down = SystemClock.uptimeMillis();
+        pointer(down, android.view.MotionEvent.ACTION_DOWN, location[0], location[1]);
+        pointer(down, android.view.MotionEvent.ACTION_UP, location[0], location[1]);
+        instrument.waitForIdleSync();
+
+        View previewViewport = readerView("readerRoot");
+        assertNotSame(initialViewport, previewViewport);
+        assertFalse(results.isAttachedToWindow());
+        awaitReaderViewport(previewViewport, readerView("readerBottomBar"), full[0], full[1]);
+        instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        instrument.waitForIdleSync();
+        ScrollView restoredResults = findView(content, ScrollView.class);
+        assertNotNull(restoredResults);
+        awaitSearchViewport(restoredResults, false, true);
+    }
+
+    private int[] awaitReaderViewport(View viewport, View toolbar, int height, int bottom)
+            throws InterruptedException {
+        int[] dimensions = new int[3];
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            instrument.runOnMainSync(() -> {
+                WindowInsets insets = viewport.getRootWindowInsets();
+                if (insets == null || insets.isVisible(WindowInsets.Type.ime())) return;
+                dimensions[0] = viewport.getHeight();
+                dimensions[1] = toolbar.getBottom();
+                dimensions[2] = ((ViewGroup) viewport).getChildAt(0).getHeight();
+            });
+            if (dimensions[0] > 0 && dimensions[1] > 0 && dimensions[2] > 0
+                    && (height == 0 || (dimensions[0] == height && dimensions[1] == bottom
+                    && dimensions[2] >= height - UiKit.dp(context, 80)))) return dimensions;
+            Thread.sleep(40);
+        }
+        fail("Reader height, toolbar bottom and text viewport: " + Arrays.toString(dimensions)
+                + ". Expected full height and toolbar bottom: " + height + ", " + bottom);
+        return dimensions;
+    }
+
     private int awaitSearchViewport(ScrollView results, boolean keyboard, boolean hasResults)
             throws InterruptedException {
         long deadline = SystemClock.uptimeMillis() + 10000;

@@ -1264,7 +1264,7 @@ public class MainActivity extends Activity {
         readerScroll.setFillViewport(true);
         readerScroll.setClipToPadding(true);
         readerScroll.setClipChildren(true);
-        applyReaderSafePadding(readingFontSize());
+        applyReaderSafePadding();
 
         readerText = new ReaderPageTextView(this);
         readerText.setOnSelectionStarted(this::disableAutoPage);
@@ -1378,7 +1378,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
         readerLp.topMargin = readerTopInset();
-        readerLp.bottomMargin = readerBottomInset(readingFontSize());
+        readerLp.bottomMargin = readerBottomInset();
         frame.addView(readerRoot, readerLp);
         readerRoot.addOnLayoutChangeListener((v, left, top, right, bottom,
                                               oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -1518,7 +1518,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
-        bottomLp.bottomMargin = readerBottomInset(readingFontSize());
+        bottomLp.bottomMargin = readerBottomInset();
         bottomLp.leftMargin = dp(12);
         bottomLp.rightMargin = dp(12);
         frame.addView(readerBottomBar, bottomLp);
@@ -1547,7 +1547,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams pageIndicatorLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        pageIndicatorLp.bottomMargin = readerBottomInset(readingFontSize()) + dp(24);
+        pageIndicatorLp.bottomMargin = readerBottomInset() + dp(24);
         frame.addView(pageIndicator, pageIndicatorLp);
 
         setContentView(frame);
@@ -3363,7 +3363,10 @@ public class MainActivity extends Activity {
         row.setPadding(dp(16), dp(16), dp(16), dp(16));
         row.setBackground(UiKit.interactive(this, surface, 18, UiKit.withAlpha(accent, 26)));
         row.setClipToOutline(true);
-        row.setOnClickListener(v -> openSearchResult(book, result.offset));
+        row.setOnClickListener(v -> {
+            hideKeyboard(v);
+            openSearchResult(book, result.offset);
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(10);
@@ -4377,7 +4380,7 @@ public class MainActivity extends Activity {
                 || fittedReaderBottomInset < 0
                 || Float.compare(fittedReaderFontSize, fontSize) != 0;
         if (needsViewportFit) {
-            applyReaderSafePadding(fontSize);
+            applyReaderSafePadding();
         }
         applyReaderLineSpacing(fontSize);
         if (readerText != null) {
@@ -4412,10 +4415,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void applyReaderSafePadding(float fontSize) {
+    private void applyReaderSafePadding() {
         if (readerRoot == null || readerScroll == null) return;
         int topInset = readerTopInset();
-        int bottomInset = readerBottomInset(fontSize);
+        int bottomInset = readerBottomInset();
         if (readerRoot.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) readerRoot.getLayoutParams();
             lp.topMargin = topInset;
@@ -4444,8 +4447,16 @@ public class MainActivity extends Activity {
         return statusBarHeight() + dp(7);
     }
 
-    private int readerBottomInset(float fontSize) {
-        return navigationBarHeight() + dp(18);
+    private int readerBottomInset() {
+        WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+        if (insets == null) return dp(24) + dp(18);
+        // A search result can open while the keyboard is still animating away.
+        // Only reserve the permanent window inset in the reader's fixed margins.
+        int bottom = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()
+                        | WindowInsets.Type.displayCutout()).bottom
+                : insets.getStableInsetBottom();
+        return bottom + dp(18);
     }
 
     private void fitReaderViewportToWholeLines(float fontSize) {
@@ -4473,7 +4484,7 @@ public class MainActivity extends Activity {
         if (fittedReaderVisibleHeight != fittedVisible || heightChanged) {
             pageStateGeneration++;
             pageLayoutGeneration++;
-            fittedReaderBottomInset = readerBottomInset(fontSize);
+            fittedReaderBottomInset = readerBottomInset();
             fittedReaderFontSize = fontSize;
             fittedReaderVisibleHeight = fittedVisible;
             readerRoot.post(() -> {
@@ -4485,7 +4496,7 @@ public class MainActivity extends Activity {
                 }
             });
         } else {
-            fittedReaderBottomInset = readerBottomInset(fontSize);
+            fittedReaderBottomInset = readerBottomInset();
             fittedReaderFontSize = fontSize;
             fittedReaderVisibleHeight = fittedVisible;
             readerScroll.post(this::cacheCurrentPageSnapshot);

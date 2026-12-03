@@ -9,6 +9,11 @@ import java.util.List;
 
 /** Character-boundary-safe streaming search over a TXT source file. */
 final class ReaderTextSearch {
+    interface MatchCollector {
+        /** Returns the byte offset after the last complete match included with this result. */
+        long collect(long previousEnd, long start, long end) throws IOException;
+    }
+
     private ReaderTextSearch() {
     }
 
@@ -18,6 +23,13 @@ final class ReaderTextSearch {
 
     static Batch find(File file, String encoding, String query, long startOffset,
                       long endOffset, int segmentBytes, int resultLimit) throws IOException {
+        return find(file, encoding, query, startOffset, endOffset, segmentBytes, resultLimit,
+                (previousEnd, start, end) -> end);
+    }
+
+    static Batch find(File file, String encoding, String query, long startOffset,
+                      long endOffset, int segmentBytes, int resultLimit, MatchCollector collector)
+            throws IOException {
         Charset charset = Charset.forName(encoding == null ? "UTF-8" : encoding);
         long boundary = Math.max(0L, Math.min(endOffset, file.length()));
         long position = Math.max(0L, Math.min(startOffset, boundary));
@@ -49,14 +61,17 @@ final class ReaderTextSearch {
                 int matchEnd = matcher.end();
                 long end = searchableOffset
                         + searchableMap.byteOffsetForCharIndex(matchEnd);
+                from = matchEnd;
                 if (offset >= startOffset && end <= boundary) {
                     offsets.add(offset);
-                    matchedThrough = end;
+                    matchedThrough = collector.collect(matchedThrough, offset, end);
                     if (offsets.size() >= safeLimit) {
-                        return new Batch(offsets, end, end >= boundary);
+                        return new Batch(offsets, matchedThrough, matchedThrough >= boundary);
+                    }
+                    if (matchedThrough > end) {
+                        from = searchableMap.charIndexForByteOffset(matchedThrough - searchableOffset);
                     }
                 }
-                from = matchEnd;
             }
             position = segment.endOffset();
             int carryStart = Math.max(0, searchable.length() - query.length() + 1);

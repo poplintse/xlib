@@ -3319,7 +3319,7 @@ public class MainActivity extends Activity {
                 status.setText(getString(R.string.search_failed, error.getMessage()));
                 return;
             }
-            for (SearchResult result : batch.results) results.addView(makeSearchResultRow(result, completed.book));
+            for (SearchResult result : batch.results) results.addView(makeSearchResultRow(result, completed));
             renderSearchSession(results, status, continueFromStart, false);
         });
         renderSearchSession(results, status, continueFromStart, false);
@@ -3333,7 +3333,7 @@ public class MainActivity extends Activity {
         if (rebuildResults) {
             results.removeAllViews();
             for (SearchResult result : session.results) {
-                results.addView(makeSearchResultRow(result, session.book));
+                results.addView(makeSearchResultRow(result, session));
             }
         }
         if (session.loading) {
@@ -3350,13 +3350,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private View makeSearchResultRow(SearchResult result, Book book) {
+    private View makeSearchResultRow(SearchResult result, SearchSession session) {
         boolean dark = isDarkTheme(appTheme());
         int surface = dark ? UiKit.DARK_SURFACE : UiKit.LIGHT_SURFACE;
         int accent = dark ? UiKit.DARK_ACCENT : UiKit.LIGHT_ACCENT;
         TextView row = new TextView(this);
-        String query = searchSession != null && searchSession.book == book ? searchSession.query : "";
-        row.setText(highlightSearchKeyword(result.snippet, query, appTheme()));
+        double progress = session.fileSize > 0 ? result.offset / (double) session.fileSize : 0;
+        row.setText(UiKit.searchResultLabel(progress, result.snippet, result.firstMatch,
+                session.pattern, dark));
         row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         row.setTextColor(textColor(appTheme()));
         row.setLineSpacing(dp(4), 1f);
@@ -3365,7 +3366,7 @@ public class MainActivity extends Activity {
         row.setClipToOutline(true);
         row.setOnClickListener(v -> {
             hideKeyboard(v);
-            openSearchResult(book, result.offset);
+            openSearchResult(session.book, result.offset);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

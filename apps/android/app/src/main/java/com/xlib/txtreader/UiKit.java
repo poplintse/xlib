@@ -10,6 +10,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.Gravity;
@@ -18,6 +22,10 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.SeekBar;
 import android.widget.EditText;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class UiKit {
     static final int TOUCH_TARGET = 48;
@@ -42,6 +50,23 @@ final class UiKit {
     static final int DARK_SWITCH_DISABLED_TRACK = Color.rgb(54, 62, 58);
 
     private UiKit() {
+    }
+
+    static CharSequence searchResultLabel(double progress, String snippet, int firstMatch,
+                                          Pattern pattern, boolean dark) {
+        String percent = String.format(Locale.getDefault(), "%.2f%%", progress * 100);
+        SpannableStringBuilder label = new SpannableStringBuilder(percent).append("  ");
+        label.setSpan(new StyleSpan(Typeface.BOLD), 0, percent.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int prefixLength = label.length();
+        label.append(snippet.replace('\n', ' ').replace('\r', ' '));
+        int color = dark ? Color.rgb(126, 92, 0) : Color.rgb(255, 224, 130);
+        Matcher matches = pattern.matcher(snippet).region(firstMatch, snippet.length());
+        while (matches.find()) {
+            label.setSpan(new BackgroundColorSpan(color), prefixLength + matches.start(),
+                    prefixLength + matches.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return label;
     }
 
     static int dp(Context context, int value) {

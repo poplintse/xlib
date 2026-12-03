@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.SystemClock;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,6 +17,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
@@ -38,8 +41,11 @@ public class ModernUiDeviceTest {
     private void invoke(String name,Class<?>[] types,Object...args){instrument.runOnMainSync(()->{try{Method method=MainActivity.class.getDeclaredMethod(name,types);method.setAccessible(true);method.invoke(activity,args);}catch(Exception error){throw new AssertionError(error);}});instrument.waitForIdleSync();}
     private void screenshot(String name)throws Exception{Thread.sleep(450);Bitmap image=instrument.getUiAutomation().takeScreenshot();try(FileOutputStream out=new FileOutputStream(new File(context.getExternalFilesDir(null),name))){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}image.recycle();}
     private void launch()throws Exception{
+        launch("界面检查用书籍。\n".repeat(200));
+    }
+    private void launch(String text)throws Exception{
         assertTrue(android.os.Build.MODEL.contains("sdk")||android.os.Build.FINGERPRINT.contains("generic"));
-        File directory=new File(context.getFilesDir(),"books");directory.mkdirs();File source=new File(directory,"modern-ui.txt");try(FileOutputStream out=new FileOutputStream(source)){out.write("界面检查用书籍。\n".repeat(200).getBytes(StandardCharsets.UTF_8));}
+        File directory=new File(context.getFilesDir(),"books");directory.mkdirs();File source=new File(directory,"modern-ui.txt");try(FileOutputStream out=new FileOutputStream(source)){out.write(text.getBytes(StandardCharsets.UTF_8));}
         book=new Book();book.id=999020;book.format="txt";book.title="界面检查用书籍";book.sourceName="modern-ui.txt";book.path=source.getAbsolutePath();book.fileSize=source.length();book.encoding="UTF-8";
         try(LocalDatabase db=LocalDatabase.open(context,context.getSharedPreferences("xlib_reader",0))){assertTrue(db.saveBooks(Arrays.asList(book),null,0,0));new ReadingPreferences(db).setAppTheme(ReaderSettingsOptions.THEME_LIGHT);}
         activity=(MainActivity)instrument.startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -110,6 +116,42 @@ public class ModernUiDeviceTest {
         }
         return null;
     }
+    @Test public void txtSearchShowsEachContextOnceWithItsPositionAndAllHighlights() throws Exception {
+        launch("x".repeat(12) + "12 12" + "x".repeat(63) + "12" + "x".repeat(18));
+        invoke("openBook", new Class<?>[]{Book.class}, book);
+        invoke("openSearchPage", new Class<?>[]{});
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        EditText input = findView(root, EditText.class);
+        ScrollView results = findView(root, ScrollView.class);
+        assertNotNull(input);
+        assertNotNull(results);
+        instrument.runOnMainSync(() -> input.setText("12"));
+        click("开始搜索");
+        ViewGroup rows = (ViewGroup) results.getChildAt(0);
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        while (rows.getChildCount() == 0 && SystemClock.uptimeMillis() < deadline) {
+            instrument.waitForIdleSync();
+            Thread.sleep(40);
+        }
+        instrument.runOnMainSync(() -> {
+            assertEquals(2, rows.getChildCount());
+            Spanned first = (Spanned) ((TextView) rows.getChildAt(0)).getText();
+            assertTrue(first.toString().startsWith("12.00%  "));
+            BackgroundColorSpan[] highlights = first.getSpans(
+                    0, first.length(), BackgroundColorSpan.class);
+            assertEquals(2, highlights.length);
+            for (BackgroundColorSpan span : highlights) {
+                assertTrue(first.getSpanStart(span) >= "12.00%  ".length());
+                assertEquals("12", first.subSequence(first.getSpanStart(span),
+                        first.getSpanEnd(span)).toString());
+            }
+            TextView second = (TextView) rows.getChildAt(1);
+            assertTrue(second.getText().toString().startsWith("80.00%  "));
+            assertTrue(rows.getChildAt(0).performClick());
+            assertEquals(12, book.offset);
+        });
+    }
+
     @Test public void txtSearchResultsResizeWhenTheSystemKeyboardIsDismissed() throws Exception {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30);
         launch();

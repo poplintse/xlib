@@ -1,10 +1,12 @@
 package com.xlib.txtreader;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.regex.Pattern;
 
 /** Serial UI-owned query sessions; disk work can complete after cancellation without publishing. */
 final class BookSearchController {
@@ -37,7 +39,7 @@ final class BookSearchController {
         worker.execute(() -> {
             SearchBatch batch = null;
             Exception error = null;
-            try { batch = searchBookBatch(session.book, session.query, start, end); }
+            try { batch = searchBookBatch(session, start, end); }
             catch (Exception failure) { error = failure; }
             SearchBatch result = batch;
             Exception failure = error;
@@ -65,47 +67,55 @@ final class BookSearchController {
     private static final int SEARCH_RESULT_LIMIT = 200;
     private static final int SEARCH_CONTEXT_CHARS = 45;
     private static final int SEARCH_SNIPPET_MAX_READ_BYTES = 64 * 1024;
-    private static SearchBatch searchBookBatch(Book book, String query, long startOffset, long endOffset)
-            throws Exception {
+    private static SearchBatch searchBookBatch(SearchSession session, long startOffset,
+                                               long endOffset) throws IOException {
+        Book book = session.book;
         File file = new File(book.path);
         Charset charset = charsetFor(book.encoding);
-        ReaderTextSearch.Batch batch = ReaderTextSearch.find(
-                file, book.encoding, query, startOffset, endOffset,
-                SEARCH_READ_BYTES, SEARCH_RESULT_LIMIT);
-        int queryByteLength = query.getBytes(charset).length;
         List<SearchResult> results = new ArrayList<>();
-        for (long offset : batch.offsets) {
-            results.add(new SearchResult(offset, makeSearchSnippet(
-                    file, offset, query, book.encoding, queryByteLength)));
-        }
+        ReaderTextSearch.Batch batch = ReaderTextSearch.find(
+                file, book.encoding, session.query, startOffset, endOffset,
+                SEARCH_READ_BYTES, SEARCH_RESULT_LIMIT, (previousEnd, offset, matchEnd) ->
+                        collectSearchResult(results, file, book.encoding, charset, session.pattern,
+                                previousEnd, offset, matchEnd, endOffset));
         return new SearchBatch(
                 results, batch.nextOffset, batch.reachedBoundary);
     }
 
-    private static String makeSearchSnippet(File file, long matchOffset, String query, String encoding,
-                                     int queryByteLength) throws Exception {
+    private static long collectSearchResult(List<SearchResult> results, File file, String encoding,
+                                            Charset charset, Pattern pattern, long previousEnd,
+                                            long matchOffset, long matchEnd, long boundary)
+            throws IOException {
         long desiredStart = Math.max(0L, matchOffset - SEARCH_CONTEXT_CHARS * 4L);
         long contextStart = ReaderSegmentSource.findReadableOffset(file, desiredStart, encoding);
         long prefixBytes = Math.max(0L, matchOffset - contextStart);
-        if (prefixBytes > SEARCH_SNIPPET_MAX_READ_BYTES / 2L) return query;
+        if (prefixBytes > SEARCH_SNIPPET_MAX_READ_BYTES / 2L) {
+            contextStart = matchOffset;
+            prefixBytes = 0;
+        }
         int readLength = (int) Math.min(SEARCH_SNIPPET_MAX_READ_BYTES,
                 Math.max(2048L, prefixBytes
-                        + SEARCH_CONTEXT_CHARS * 4L + queryByteLength + 1024L));
-        CacheSegment context = ReaderSegmentSource.read(file, contextStart, readLength, charsetFor(encoding));
-        int index = ByteOffsetMap.create(context.text, charsetFor(encoding))
-                .charIndexForByteOffset(matchOffset - context.offset);
-        int start = Math.max(0, index - SEARCH_CONTEXT_CHARS);
-        int end = Math.min(context.text.length(), index + query.length() + SEARCH_CONTEXT_CHARS);
-        return context.text.substring(start, end).replace('\n', ' ').replace('\r', ' ');
+                        + (matchEnd - matchOffset) + SEARCH_CONTEXT_CHARS * 4L));
+        CacheSegment context = ReaderSegmentSource.read(file, contextStart, readLength, charset);
+        ByteOffsetMap map = context.offsetMap;
+        SearchSnippet snippet = SearchSnippet.around(context.text, pattern,
+                map.charIndexForByteOffset(matchOffset - context.offset),
+                map.charIndexForByteOffset(matchEnd - context.offset),
+                map.charIndexForByteOffset(previousEnd - context.offset),
+                map.charIndexForByteOffset(boundary - context.offset), SEARCH_CONTEXT_CHARS);
+        results.add(new SearchResult(matchOffset, snippet.text, snippet.firstMatch));
+        return Math.max(matchEnd, context.offset + map.byteOffsetForCharIndex(snippet.matchedThrough));
     }
 
     static final class SearchResult {
         final long offset;
         final String snippet;
+        final int firstMatch;
 
-        SearchResult(long offset, String snippet) {
+        SearchResult(long offset, String snippet, int firstMatch) {
             this.offset = offset;
             this.snippet = snippet;
+            this.firstMatch = firstMatch;
         }
     }
 
@@ -124,6 +134,7 @@ final class BookSearchController {
     static final class SearchSession {
         final Book book;
         final String query;
+        final Pattern pattern;
         final long originOffset;
         final long fileSize;
         final long returnOffset;
@@ -139,6 +150,7 @@ final class BookSearchController {
         SearchSession(Book book, String query, long originOffset, long fileSize) {
             this.book = book;
             this.query = query;
+            this.pattern = SearchTextRules.pattern(query);
             this.originOffset = originOffset;
             this.fileSize = fileSize;
             this.returnOffset = book.offset;

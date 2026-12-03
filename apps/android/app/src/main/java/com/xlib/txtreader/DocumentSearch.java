@@ -19,8 +19,14 @@ final class DocumentSearch {
     static final class Hit {
         final DocumentLocator locator;
         final String snippet;
-        final int start,end;
-        Hit(DocumentLocator locator, String snippet, int start, int end) { this.locator = locator; this.snippet = snippet; this.start=start; this.end=end; }
+        final int start, end, firstMatch;
+        Hit(DocumentLocator locator, SearchSnippet snippet, int start, int end) {
+            this.locator = locator;
+            this.snippet = snippet.text;
+            this.firstMatch = snippet.firstMatch;
+            this.start = start;
+            this.end = end;
+        }
     }
     private volatile boolean cancelled;
     void cancel(){cancelled=true;}
@@ -54,14 +60,15 @@ final class DocumentSearch {
                 checkCancelled();
                 int boundary = wrapped && unit == originUnit ? Math.min(originOffset, text.length()) : text.length();
                 Matcher matcher = pattern.matcher(text);
-                matcher.region(Math.min(offset, boundary), boundary);
-                while (matcher.find()) {
+                while (matcher.region(Math.min(offset, boundary), boundary).find()) {
                     checkCancelled();
                     int start = matcher.start(), end = matcher.end();
                     DocumentLocator locator = source.locator(unit, start, this::isCancelled);
                     checkCancelled();
-                    result.add(new Hit(locator, text.substring(ReaderTextSelection.boundary(text,Math.max(0,start-30)), ReaderTextSelection.nextBoundary(text,Math.min(text.length(),end+30))),start,end));
-                    offset = end;
+                    SearchSnippet snippet = SearchSnippet.around(text, pattern, start, end, offset,
+                            boundary, 30);
+                    result.add(new Hit(locator, snippet, start, end));
+                    offset = snippet.matchedThrough;
                     if (result.size() == 200) return result;
                 }
                 if (wrapped && unit == originUnit) { complete = true; return result; }

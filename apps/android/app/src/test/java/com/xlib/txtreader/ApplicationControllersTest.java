@@ -102,7 +102,29 @@ public class ApplicationControllersTest {
         BookSearchController.Listener listener = mock(BookSearchController.Listener.class);
         search.load(session, listener); worker.drain(); search.cancel(); ui.drain();
         assertFalse(session.loading); assertTrue(session.results.isEmpty()); verifyNoInteractions(listener);
-        search.load(session, listener); worker.drain(); ui.drain(); assertEquals(2,session.results.size()); assertTrue(session.complete);
+        search.load(session, listener); worker.drain(); ui.drain(); assertEquals(1,session.results.size()); assertTrue(session.complete);
+    }
+    @Test public void searchGroupsMatchesAcrossReadAndResultBatchBoundaries() throws Exception {
+        String prefix = "x".repeat(64 * 1024 - 2);
+        String passage = "目标与目标" + "x".repeat(50);
+        Book book = book(prefix + passage.repeat(201));
+        BookSearchController search = new BookSearchController(Runnable::run, Runnable::run);
+        BookSearchController.SearchSession session = new BookSearchController.SearchSession(
+                book, "目标", 0, book.fileSize);
+        long passageBytes = passage.getBytes(StandardCharsets.UTF_8).length;
+
+        search.load(session, (s, b, error) -> assertNull(error));
+        assertEquals(200, session.results.size());
+        assertFalse(session.complete);
+        BookSearchController.SearchResult first = session.results.get(0);
+        assertEquals(prefix.length(), first.offset);
+        assertTrue(first.snippet.substring(first.firstMatch).startsWith("目标与目标"));
+
+        search.load(session, (s, b, error) -> assertNull(error));
+        assertEquals(201, session.results.size());
+        assertTrue(session.complete);
+        assertEquals(prefix.length() + 200 * passageBytes, session.results.get(200).offset);
+        assertEquals(session.results.get(199).snippet, session.results.get(200).snippet);
     }
     @Test public void searchWrapRequiresChoiceAndStopsAtOriginalStart() throws Exception {
         Book book = book("aa xx aa"); book.offset=5; book.updatedAt=123;

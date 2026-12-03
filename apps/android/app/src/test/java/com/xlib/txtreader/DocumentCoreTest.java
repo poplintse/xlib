@@ -24,21 +24,25 @@ public class DocumentCoreTest {
     }
 
     @Test public void searchContinuesPast200WithoutDuplicatesAndWrapsOnlyOnRequest() throws Exception {
-        String text = "Hello ".repeat(450);
+        String passage = "Hello HELLO " + "x".repeat(40);
+        String text = passage.repeat(450);
         DocumentSearch.Source source = new DocumentSearch.Source() {
             public int units() { return 1; }
             public String text(int unit) { return text; }
             public DocumentLocator locator(int unit, int offset) { return DocumentLocator.epub("a.xhtml", 0, 1, offset, text.length()); }
         };
-        DocumentSearch search = new DocumentSearch("hello", 0, 600);
-        assertEquals(200, search.next(source).size());
+        DocumentSearch search = new DocumentSearch("hello", 0, 100 * passage.length());
+        List<DocumentSearch.Hit> initial = search.next(source);
+        assertEquals(200, initial.size());
+        DocumentSearch.Hit hit = initial.get(0);
+        assertTrue(hit.snippet.substring(hit.firstMatch).startsWith("Hello HELLO"));
         List<DocumentSearch.Hit> second = search.next(source);
         assertEquals(150, second.size()); assertTrue(search.needsWrap); assertFalse(search.complete);
         assertTrue(search.next(source).isEmpty()); assertTrue(search.wrap());
         List<DocumentSearch.Hit> first = search.next(source);
         assertEquals(100, first.size()); assertTrue(search.complete);
         assertEquals(0, first.get(0).locator.textOffset);
-        assertEquals(1800, second.get(0).locator.textOffset);
+        assertEquals(300 * passage.length(), second.get(0).locator.textOffset);
     }
 
     @Test public void nonOverlappingSearchAndGraphemeQueryLimitsRemainShared() throws Exception {
@@ -47,7 +51,10 @@ public class DocumentCoreTest {
             public String text(int unit) { return "aaaaa"; }
             public DocumentLocator locator(int unit, int offset) { return DocumentLocator.pdf(0, 1, offset / 5d); }
         };
-        assertEquals(2, new DocumentSearch("aa", 0, 0).next(source).size());
+        List<DocumentSearch.Hit> results = new DocumentSearch("aa", 0, 0).next(source);
+        assertEquals(1, results.size());
+        assertEquals(0, results.get(0).start);
+        assertEquals(2, results.get(0).end);
         assertThrows(IllegalArgumentException.class, () -> new DocumentSearch("👩‍💻", 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new DocumentSearch("x".repeat(33), 0, 0));
         new DocumentSearch("👩‍💻你好", 0, 0);

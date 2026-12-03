@@ -565,8 +565,13 @@ public final class DocumentReaderActivity extends Activity {
         });
     }
     private void showSearchResults() {
-        String[] labels = new String[searchHits.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = locationLabel(searchHits.get(i).locator) + "：" + searchHits.get(i).snippet;
+        CharSequence[] labels = new CharSequence[searchHits.size()];
+        java.util.regex.Pattern pattern = SearchTextRules.pattern(search.query);
+        for (int i = 0; i < labels.length; i++) {
+            DocumentSearch.Hit hit = searchHits.get(i);
+            labels[i] = UiKit.searchResultLabel(hit.locator.progress(), hit.snippet,
+                    hit.firstMatch, pattern, dark);
+        }
         AlertDialog.Builder builder = AppDialogs.builder(this,dark).setTitle("已加载 " + labels.length + " 条" + (search.complete ? " · 当前范围结束" : ""))
                 .setItems(labels, (d, index) -> { temporary = true; returnToReading.setVisibility(View.VISIBLE);selectionBar.setVisibility(View.VISIBLE); if (sync != null) sync.temporary(true); selectedSearchHit=searchHits.get(index); navigate(selectedSearchHit.locator, false); })
                 .setNegativeButton("关闭", null);

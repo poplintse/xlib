@@ -159,7 +159,7 @@ public class DocumentReaderDeviceTest {
     private File pdf(boolean encrypted)throws Exception{
         File dir=new File(context.getFilesDir(),"books");dir.mkdirs();File file=new File(dir,"991-device.pdf");
         try(PDDocument doc=new PDDocument()){
-            for(int i=0;i<3;i++){PDPage page=new PDPage();doc.addPage(page);try(PDPageContentStream out=new PDPageContentStream(doc,page)){out.beginText();out.setFont(PDType1Font.HELVETICA,20);out.newLineAtOffset(40,700);out.showText("Hello original page "+(i+1));out.endText();}}
+            for(int i=0;i<3;i++){PDPage page=new PDPage();doc.addPage(page);try(PDPageContentStream out=new PDPageContentStream(doc,page)){out.beginText();out.setFont(PDType1Font.HELVETICA,20);out.newLineAtOffset(40,700);out.showText("Hello original page "+(i+1)+" Hello");out.endText();}}
             if(encrypted){StandardProtectionPolicy protection=new StandardProtectionPolicy("owner-fixture-only","reader-fixture-only",new AccessPermission());protection.setEncryptionKeyLength(128);doc.protect(protection);}
             doc.save(file);
         }
@@ -217,6 +217,15 @@ public class DocumentReaderDeviceTest {
         List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
         assertEquals(3,hits.size());assertEquals(0,hits.get(0).locator.page);
         assertTrue(((DocumentSearch)field(activity,"search")).complete);
+        android.app.AlertDialog results = (android.app.AlertDialog) field(activity, "searchDialog");
+        instrument.runOnMainSync(() -> {
+            assertEquals(3, results.getListView().getAdapter().getCount());
+            android.text.Spanned label = (android.text.Spanned) results.getListView().getAdapter().getItem(0);
+            String prefix = String.format(java.util.Locale.getDefault(), "%.2f%%", hits.get(0).locator.progress() * 100);
+            assertTrue(label.toString().startsWith(prefix + "  "));
+            assertEquals(2, label.getSpans(0, label.length(),
+                    android.text.style.BackgroundColorSpan.class).length);
+        });
         click("关闭");assertEquals(1,database.loadBooks().get(0).locator.page);assertEquals(readAt,database.loadBooks().get(0).updatedAt);
     }
     @Test public void damagedPdfAndEpubRetryInPlaceAndRestorePositionTimeAndBookmarks()throws Exception{

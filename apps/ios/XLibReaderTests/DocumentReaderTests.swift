@@ -38,10 +38,10 @@ import XCTest
         return view.subviews.lazy.compactMap { self.pdfView($0) }.first
     }
     private func searchPDF() -> Data {
-        UIGraphicsPDFRenderer(bounds: CGRect(x:0,y:0,width:600,height:800)).pdfData { context in
+        UIGraphicsPDFRenderer(bounds: CGRect(x:0,y:0,width:600,height:1600)).pdfData { context in
             context.beginPage()
             ("needle above" as NSString).draw(at:CGPoint(x:40,y:60),withAttributes:[.font:UIFont.systemFont(ofSize:12)])
-            (String(repeating:"needle ",count:250) as NSString).draw(in:CGRect(x:40,y:600,width:500,height:150),withAttributes:[.font:UIFont.systemFont(ofSize:4)])
+            (String(repeating:"needle " + String(repeating:"x",count:40) + " ",count:250) as NSString).draw(in:CGRect(x:40,y:1000,width:500,height:500),withAttributes:[.font:UIFont.systemFont(ofSize:4)])
         }
     }
     func testPDFSearchUsesPagePositionAndFixedOriginAcrossBatchesAndPreview() async throws {
@@ -71,7 +71,11 @@ import XCTest
         model.search(reset:true,fromBeginning:true);try await waitUntil {!model.searching}
         XCTAssertEqual(model.hits.count,200)
         model.search();try await waitUntil {!model.searching}
-        XCTAssertEqual(model.hits.count,251);XCTAssertTrue(model.searchExhausted)
+        // PDFKit places the first two matches within one text snippet despite
+        // the large visual gap. Row grouping must retain both source matches.
+        XCTAssertEqual(model.hits.count,250)
+        XCTAssertEqual(model.hits.reduce(0){$0+$1.snippet.matches.count},251)
+        XCTAssertTrue(model.searchExhausted)
         XCTAssertFalse(model.searchCanWrap);XCTAssertFalse(model.searchWrapped)
     }
     func testPDFSearchOffsetMatchesDisplayedAxisAtAllRotationsAndCropZoom() throws {
@@ -113,9 +117,9 @@ import XCTest
         try await waitUntil {!model.searching}
         XCTAssertTrue(model.searchCanWrap)
         model.search(wrap:true);try await waitUntil {!model.searching}
-        XCTAssertEqual(model.hits.count,102);XCTAssertFalse(model.searchCanWrap)
+        XCTAssertEqual(model.hits.reduce(0){$0+$1.snippet.matches.count},102);XCTAssertFalse(model.searchCanWrap)
         model.search(reset:true,fromBeginning:true);try await waitUntil {!model.searching}
-        XCTAssertEqual(model.hits.count,102);XCTAssertTrue(model.searchExhausted)
+        XCTAssertEqual(model.hits.reduce(0){$0+$1.snippet.matches.count},102);XCTAssertTrue(model.searchExhausted)
         XCTAssertFalse(model.searchCanWrap)
         model.search(wrap:true);XCTAssertFalse(model.searchWrapped)
         XCTAssertEqual(model.formal,formal);XCTAssertEqual(model.readAt,time)
@@ -131,6 +135,85 @@ import XCTest
         XCTAssertEqual(crop.normalized().left, 0.10); XCTAssertEqual(crop.normalized().right, 0)
         crop.enabled = false
         XCTAssertEqual(crop.bounds(original: original, rotation: 90), original)
+    }
+    func testPDFTextAvailabilityPreservesMixedPageSearchAndDisablesImageOrRestrictedCopy() async throws {
+        let (root,database,store,sync) = try context()
+        defer {database.closeForTesting();try? FileManager.default.removeItem(at:root)}
+        for kind in ["images","mixed","text","restricted"] {
+            let bytes = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:600,height:800)).pdfData { context in
+                for page in 0..<2 {
+                    context.beginPage()
+                    UIColor.gray.setFill();UIBezierPath(rect:CGRect(x:20,y:20,width:100,height:100)).fill()
+                    if kind == "text" || kind == "restricted" || (kind == "mixed" && page == 1) {
+                        ("needle readable" as NSString).draw(at:CGPoint(x:40,y:300),withAttributes:[.font:UIFont.systemFont(ofSize:20)])
+                    }
+                }
+            }
+            let url = root.appending(path:kind+".pdf")
+            if kind == "restricted" {
+                let document = try XCTUnwrap(PDFDocument(data:bytes))
+                XCTAssertTrue(document.write(to:url,withOptions:[.ownerPasswordOption:"test-owner",.accessPermissionsOption:NSNumber(value:0)]))
+            } else { try bytes.write(to:url) }
+            let book = try await store.importBook(from:url)
+            let model = DocumentReaderModel(book:book,store:store,sync:sync)
+            await model.open()
+            model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+            try await waitUntil {!model.checkingPDFText}
+            XCTAssertTrue(model.canNavigate,kind)
+            XCTAssertEqual(model.canSearch,kind == "mixed" || kind == "text",kind)
+            XCTAssertEqual(model.canCopyCurrentPage,kind == "text",kind)
+            if kind == "restricted" { XCTAssertFalse(try XCTUnwrap(model.pdf).allowsCopying) }
+            await model.addBookmark();XCTAssertEqual(model.bookmarks.count,1,kind)
+            model.moveUnit(1)
+            model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
+            try await waitUntil {model.formal?.unit == 1}
+            XCTAssertEqual(model.canCopyCurrentPage,kind == "mixed" || kind == "text",kind)
+            XCTAssertEqual(model.formal?.unit,1)
+            model.close()
+        }
+    }
+
+    func testPDFCropKeepsZoomedOffCenterViewportAtEveryRotation() async throws {
+        let (root,database,store,sync) = try context()
+        defer {database.closeForTesting();try? FileManager.default.removeItem(at:root)}
+        let url = root.appending(path:"focus.pdf");try searchPDF().write(to:url)
+        let book = try await store.importBook(from:url)
+        let file = await store.url(for:book), original = try Data(contentsOf:await store.url(for:book))
+        for rotation in [0,90,180,270] {
+            let model = DocumentReaderModel(book:book,store:store,sync:sync,cropState:PDFCropState())
+            await model.open()
+            let document = try XCTUnwrap(model.pdf), page = try XCTUnwrap(model.pdf?.page(at:0))
+            page.rotation = rotation
+            let window = try host(PDFReadingSurface(document:document,model:model))
+            defer {window.isHidden = true;window.rootViewController = nil;model.close()}
+            try await waitUntil {model.ready}
+            let view = try XCTUnwrap(pdfView(window))
+            view.autoScales = false;view.maxScaleFactor = 12
+            view.scaleFactor = 3
+            view.go(to:PDFDestination(page:page,at:CGPoint(x:360,y:900)))
+            view.layoutIfNeeded()
+            let point = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
+            let anchor = view.convert(point,to:page), scale = view.scaleFactor
+            let formal = model.formal, time = model.readAt
+            for crop in [PDFCropSettings(enabled:true,left:0.12,right:0.18),PDFCropSettings(enabled:true,left:0.20,right:0.10),PDFCropSettings()] {
+                let expected = crop.bounds(original:model.originalPDFBounds(page),rotation:rotation)
+                model.setPDFCrop(crop)
+                // Wait for PDFKit's native layout pass, not only the page box
+                // mutation, before asserting the viewport or moving a slider again.
+                try await Task.sleep(for:.milliseconds(100))
+                try await waitUntil {
+                    let actual = page.bounds(for:.cropBox)
+                    return abs(actual.minX-expected.minX) < 0.01 && abs(actual.minY-expected.minY) < 0.01 && abs(actual.width-expected.width) < 0.01 && abs(actual.height-expected.height) < 0.01
+                }
+                let actual = view.convert(point,to:page)
+                XCTAssertEqual(view.scaleFactor,scale,accuracy:0.01,"rotation=\(rotation)")
+                XCTAssertEqual(actual.x,anchor.x,accuracy:2,"rotation=\(rotation)")
+                XCTAssertEqual(actual.y,anchor.y,accuracy:2,"rotation=\(rotation)")
+                XCTAssertEqual(model.formal,formal);XCTAssertEqual(model.readAt,time)
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf:file),original)
+        XCTAssertNil(try database.documentPosition(bookID:book.id))
     }
     func testPDFCropIsSharedAcrossBooksAndNotPersisted() async throws {
         let (root, database, store, sync) = try context()
@@ -227,7 +310,7 @@ import XCTest
         await model.addBookmark();XCTAssertEqual(model.bookmarks.count,1)
         model.query = "needle";model.search(reset:true)
         try await waitUntil{!model.searching}
-        XCTAssertEqual(model.hits.count,102)
+        XCTAssertEqual(model.hits.reduce(0){$0+$1.snippet.matches.count},102)
         let hit = try XCTUnwrap(model.hits.last)
         model.showHit(hit)
         try await waitUntil{model.temporary && model.current?.unit == 1 && model.selection == "needle"}

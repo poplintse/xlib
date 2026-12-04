@@ -185,11 +185,10 @@ struct ComicReaderView: View {
                 .padding(.horizontal, 8).padding(.top, 8)
             Spacer()
             if model.temporary { Button("返回正式阅读位置") { model.returnToFormal() }.padding(8).background(theme.surface, in: Capsule()) }
-            Text(model.preparingSync ? "正在比较云端位置…" : model.syncMessage).font(.caption2).padding(6).background(theme.surface, in: Capsule())
             XLGlassToolbar(theme: theme, cornerRadius: 24, padding: 10) {
                 HStack(spacing: 4) {
                     if isKindle {
-                        XLIconButton(theme:theme,size:44,action:{sheet = .search}) {Image(systemName:"magnifyingglass")}.accessibilityLabel("搜索")
+                        XLIconButton(theme:theme,size:44,action:{sheet = .search}) {Image(systemName:"magnifyingglass")}.accessibilityLabel("搜索").disabled(!model.canSearch)
                     }
                     XLIconButton(theme: theme, size: 44, action: { sheet = .pages }) { Image(systemName: "list.bullet") }.accessibilityLabel("目录")
                     XLIconButton(theme: theme, size: 44, action: { Task {
@@ -284,23 +283,7 @@ struct ComicReaderView: View {
         }
     }
     private func search(_ model:DocumentReaderModel) -> some View {
-        @Bindable var reader = model
-        return VStack {
-            HStack {
-                TextField("2–32 个字素簇",text:$reader.query).textFieldStyle(.roundedBorder).accessibilityIdentifier("document.searchQuery").onSubmit {model.search(reset:true)}
-                Button("搜索") {model.search(reset:true)}.accessibilityIdentifier("document.searchStart")
-            }.padding(.horizontal,12)
-            Button("从书首搜索") {model.search(reset:true,fromBeginning:true)}.accessibilityIdentifier("document.searchFromBeginning")
-            List(Array(model.hits.enumerated()),id:\.offset) { _,hit in
-                Button(hit.excerpt) {model.showHit(hit);sheet = nil;menuVisible = true}.listRowBackground(theme.surface)
-                    .accessibilityIdentifier("document.searchHit.\(hit.unit).\(hit.offset)")
-            }.scrollContentBackground(.hidden)
-            Text(model.searching ? "正在搜索…" : "\(model.hits.count) 条结果").font(.caption).accessibilityIdentifier("document.searchStatus")
-            if model.searching { Button("停止搜索") {model.cancelSearch()} }
-            else if !model.searchExhausted && !model.hits.isEmpty {Button("继续加载 200 条") {model.search()} }
-            else if model.searchCanWrap {Button("已到书尾，从书首回绕") {model.search(wrap:true)} }
-            else if model.searchExhausted {Text("已完成一轮搜索").font(.caption)}
-        }
+        DocumentSearchPanel(model:model,theme:theme) { sheet = nil; menuVisible = true }
     }
     private func handleLink(_ url:URL,model:DocumentReaderModel) {
         if url.scheme == "xlib-book",url.host == "book.xlib.invalid",let document = model.reflowDocument {

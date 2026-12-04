@@ -181,7 +181,7 @@ Android `LocalDatabaseTest` 和 iOS `LocalDatabaseTests` 当前覆盖正式 SQLi
 - iOS 在初始化且尚未暴露连接时，暂时关闭外键执行，在单一事务内重建 books、document_positions、document_bookmarks 的格式约束；逐列比较旧数据及行数，并执行 foreign_key_check，成功后提交并恢复外键。失败完整回滚，不清空书库或替换数据库。TXT/PDF/EPUB 原坐标与时间不重算，Keychain 不参与迁移。
 - 漫画阶段 Android `LocalDatabase` 声明 v4；Kindle 接入中已声明 v5，公共 legacy 清理计划随实际源码记录为 5，不改变删除 allowlist。具体迁移和测试由 Android 本端交付，不以 iOS 测试代签通过。
 
-本节为漫画 v4 基线；iOS 后续 Kindle 升级见第 9 节，不将 Android schema 同步改号。
+本节记录漫画 v4 的迁移基线，两端后续 Kindle v5 升级见第 9 节。
 - books.format 增加 cbz/cbr；漫画坐标使用独立 profile、manifest_hash、page_key、page_index、page_count、page_y 列。在 v4 中 Kindle 的 text_hash 列仅预留为空；iOS v5 的启用规则见第 9 节。
 - comic-order-v1 的页序、清单哈希和坐标验证见 [设计](0.14.1-ebook-formats.md)及共享夹具。进度为 (page+1)/pageCount；书签键包含原格式、版本、profile、manifestHash、pageKey 和六位小数 y，不以屏幕缩放位置或百分比判重。
 - 原图自然坐标为正式锚点；显示采样、缩放及视口重新布局不制造阅读事件。导入后无阅读时间，真正翻页、跳页或纵向内容移动才产生时间。图片不进入文本搜索/复制，不执行 OCR。
@@ -189,10 +189,10 @@ Android `LocalDatabaseTest` 和 iOS `LocalDatabaseTests` 当前覆盖正式 SQLi
 - iOS 导入对完整临时副本流式验证；TXT 跨块保留编码边界且不转码，所有格式发布原文件及书库记录前再次检查取消。导入可取消，取消与容量不足保留旧书/进度/书签并清理本次副本；容量预检和分块写入保留 16 MiB 余量，最终写入错误仍是权威结果。
 - 漫画封面取确定页序的第一页，最长边 192 像素；iOS 内存缓存上限 8 MiB / 64 项，可清空重建。封面、解码缓存和显示偏好都不改变原包身份、正式位置或阅读时间。
 
-## 9. 0.14.1 Kindle（iOS SQLite v5）
+## 9. 0.14.1 Kindle（SQLite v5）
 
 - `books.format` 增加 kindle；保留源后缀于 sourceName，不将 AZW 后缀当内容类型。`document_positions` / `document_bookmarks` 使用 `profile='kindle-text-v1'`、`text_hash`、`text_offset`、`text_length`；页码、页数、y、resource、spine 和漫画哈希字段均为 NULL。版本固定 1，哈希小写 64 位，长度/偏移范围由 CHECK 和读取校验同时限制。
 - 文本身份与 Unicode/字素边界以 [正文规范](kindle-text-v1.md) 为准。进度为 textOffset/textLength；书签键包含格式、版本、profile、textHash、textOffset。重排、恢复、预览和相同位置操作不制造阅读时间。
 - iOS 单一事务重建三表并复制旧 typed 列。来自 v4 时完整保留 profile/manifest_hash/page_key/text_hash，来自 v3 时新列为空；不重新计算旧位置、键、ID、时间、摘录。逐表行数/值与 foreign_key_check 失败则回滚。迁移不修改原书、Keychain、旧 TXT 或 PDF/EPUB/漫画定位语义。
-- 公共清理计划仅将 iOS schema 更新至 5；Android 仍为其已实现的 4，不扩大删除 allowlist。Backend 单独使用 PostgreSQL 005，不以 SQLite 版本推断服务已部署。
+- Android `LocalDatabase` 同样为 v5，使用 SQLiteOpenHelper 的升级事务核对旧书籍及类型化记录，检查外键后完成迁移。两端的 legacy 清理范围沿用现有 allowlist。Backend 的 PostgreSQL 005 独立管理，部署状态见 [CURRENT](../CURRENT.md)。
 - 实际迁移、正文/DOM、重开及 HTTPS/PG17 证据见 [实施记录](../product/plans/0.14.1-kindle-implementation.md)，双端六原包同源与真实接续见[联合记录](../product/plans/0.14.1-kindle-cross-client-validation.md)。后置设备预算不由这些功能测试代签。

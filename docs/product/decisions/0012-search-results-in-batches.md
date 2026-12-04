@@ -4,7 +4,7 @@
 
 ## Context
 
-Android 当前每批最多 200 条并支持继续加载；iOS 当前单次最多 200 条，未提供后续结果加载入口。固定截断使用户无法查看搜索范围内其余匹配。
+2026-09-14 决策时，Android 支持续载，iOS 单次最多 200 条。固定截断使用户无法查看搜索范围内其余匹配。
 
 ## Decision
 
@@ -25,3 +25,5 @@ CAP-SEARCH 采用本规则。Android 已测试超过 200 条的续查与大小�
 分批规则本身不扩大搜索范围；书末后由用户选择从开头继续、在原起点结束的规则已由 [Decision 0013](0013-search-wrap-with-user-choice.md) 确认。关键词长度计数已由 [Decision 0014](0014-search-query-character-count.md) 确认。
 
 实施与验收状态见 [CURRENT](../../CURRENT.md)。后续验收覆盖多于 200 条结果、恰好 200 条后仍需确定是否结束、批次边界匹配、不重叠结果及加载失败后的状态。
+
+Android 0.15.0 的 200 条按展示结果行计数，同行中的完整命中保留高亮，搜索可继续覆盖后续位置。见 [CAP-SEARCH](../capabilities/search.md)。

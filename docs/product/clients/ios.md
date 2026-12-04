@@ -2,7 +2,7 @@
 
 ## Role
 
-已有 Swift 原生 TXT/PDF/EPUB 阅读客户端，自行定义界面和平台集成，不继承 Android 布局与交互。
+Swift 原生阅读客户端，支持 TXT、PDF、EPUB、CBZ/CBR 和无 DRM Kindle 的适用子集。Android 0.15.0 对齐继续使用 iOS 原生布局和控件，保留双滚轮与“前往”。要求见 [iOS 交互需求与验收](ios-interaction-requirements.md#android-0150-行为对照与-ios-验收)，本轮实现和测试见[对齐记录](../plans/0.15.0-ios-interaction-alignment.md)。
 
 ## Implemented Capabilities
 
@@ -14,7 +14,7 @@ CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTIT
 
 | Capability | iOS 设计与实现 | 验收重点 |
 |---|---|---|
-| CAP-SEARCH | 当前页作为固定原起点；每批最多 200 条，按钮继续加载；书末提供用户主动“从开头继续”，到原起点结束；新查询取消旧任务，失败可重试；结果进入临时阅读，隔离正式保存和同步事件 | 大小写、不重叠、跨段/跨批、200 条后的结束判定、手动回绕范围、UTF-16 字节游标、组合字符 2–32 计数 |
+| CAP-SEARCH | 当前位置/书首双入口；原位置百分比、完整字素簇上下文及多命中高亮分组；每批最多 200 行，TXT 接近底部自动续载，文档原生面板显式续载；尾部回绕至固定原起点；键盘分步收起、预览返回恢复列表，新查询复位，临时阅读隔离正式保存与同步 | 大小写、不重叠、跨编码/段/批、200 行后的续载与结束、固定回绕、键盘/滚动恢复、原生 locator、组合字符 2–32 计数 |
 | CAP-BOOKMARK | 存储层按本地书籍 ID + 字节 offset 原子判重；重复提示“当前位置已有书签”；保留原记录；继续支持单条删除 | 重复位置、相邻位置、不同书同位置、持久化重开、单条删除和空列表 |
 
 这些属于已有 Product Capability 的业务补齐。续查按钮、原生导航及异步任务取消属于 iOS 实现细节，不成为跨端 Feature。历史重复书签保持原样，不自动清理。

@@ -93,12 +93,18 @@ struct XLibReaderApp: App {
                 let prepareFixture = {
                     if scenario != nil, try await store.load().isEmpty {
                         let source = root.appending(path: "能力验收.txt")
-                        let text = (1...30).map { "第\($0)章\n这是第\($0)段测试正文。needle 用于验证搜索与临时阅读。\n" }.joined()
+                        let text = scenario == "search-alignment"
+                            ? (1...240).map { String(format:"needle %03d ",$0) + String(repeating:"中",count:40) + "\n" }.joined()
+                            : (1...30).map { "第\($0)章\n这是第\($0)段测试正文。needle 用于验证搜索与临时阅读。\n" }.joined()
                         try Data(text.utf8).write(to: source)
                         let book = try await store.importBook(from: source)
                         try await store.saveTOC([], for: book)
-                        if scenario == "documents" {
-                            for (key,name) in [("XLIB_UI_PDF","PDF验收.pdf"),("XLIB_UI_EPUB","EPUB验收.epub"),("XLIB_UI_LOCKED_PDF","密码验收.pdf")] {
+                        if scenario == "search-alignment" {
+                            let firstTen = text.split(separator:"\n",omittingEmptySubsequences:false).prefix(10).joined(separator:"\n") + "\n"
+                            try await store.saveProgress(bookID:book.id,offset:Int64(firstTen.utf8.count),updatedAt:Date(timeIntervalSince1970:1_700_000_000))
+                        }
+                        if scenario == "documents" || scenario == "pdf-availability" {
+                            for (key,name) in [("XLIB_UI_PDF","PDF验收.pdf"),("XLIB_UI_EPUB","EPUB验收.epub"),("XLIB_UI_LOCKED_PDF","密码验收.pdf"),("XLIB_UI_IMAGE_PDF","纯图验收.pdf"),("XLIB_UI_MIXED_PDF","混合验收.pdf"),("XLIB_UI_RESTRICTED_PDF","受限验收.pdf")] {
                                 if let encoded = ProcessInfo.processInfo.environment[key],let bytes = Data(base64Encoded:encoded) {
                                     let file = root.appending(path:name)
                                     try bytes.write(to:file)

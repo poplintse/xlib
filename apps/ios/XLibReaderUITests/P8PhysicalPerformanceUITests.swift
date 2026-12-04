@@ -219,12 +219,12 @@ final class P8PhysicalPerformanceUITests: XCTestCase {
             if keyboardSearch.exists {
                 keyboardSearch.tap()
             } else {
-                app.buttons["开始搜索"].tap()
+                app.buttons["search.start"].tap()
             }
 
             let status = app.staticTexts["search.status"]
             expectation(
-                for: NSPredicate(format: "label CONTAINS %@", "已加载 400 条结果"),
+                for: NSPredicate(format: "label CONTAINS %@", "400条"),
                 evaluatedWith: status
             )
             waitForExpectations(timeout: 20)
@@ -245,7 +245,7 @@ final class P8PhysicalPerformanceUITests: XCTestCase {
         let query = openSearch(app)
         query.tap()
         query.typeText("P8NEEDLE")
-        app.buttons["开始搜索"].tap()
+        app.buttons["search.start"].tap()
         app.buttons["返回阅读"].tap()
         let reader = app.descendants(matching: .any)["阅读正文"]
         XCTAssertTrue(reader.waitForExistence(timeout: 5))

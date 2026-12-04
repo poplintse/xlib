@@ -14,7 +14,7 @@ Introduced From: 既有产品愿景/功能文档及当前实现，初始抽象�
 
 ## Rules
 
-0.14.1 扩展：漫画使用页面/页内位置，无 DRM Kindle 使用规范正文位置，分别见 [CAP-COMIC-READING](comic-reading.md)和 [CAP-KINDLE-READING](kindle-reading.md)。现有 TXT/PDF/EPUB 定位含义不变。iOS 已接入漫画与 Kindle，Android 漫画已接入、Kindle 待其本端验证；专项跨端及后置设备验收不由通用 implemented 状态推断完成。
+Android 和 iOS 已接入漫画与无 DRM Kindle。漫画使用页面和页内位置，Kindle 使用规范正文位置。格式兼容与专项验收分别见 [漫画阅读](comic-reading.md) 和 [Kindle 阅读](kindle-reading.md)。
 
 位置真值按格式定义，百分比只用于展示和粗跳转。TXT 沿用原始文件绝对字节 offset；PDF 使用页面定位，EPUB 使用正文内容定位，分别见 [CAP-PDF-READING](pdf-reading.md) 和 [CAP-EPUB-READING](epub-reading.md)。同步不可成为本地阅读前提；排版变化不能让内容位置失效，不得把文件字节、字符索引或动态页号混为同一种定位。
 

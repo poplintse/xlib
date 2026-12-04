@@ -1,81 +1,53 @@
-# Android Client
+# Android 客户端实现基线
 
-## Role
+2026-12-04 按 Android **0.15.0 build 124** 工作树核对。本文记录可用功能、业务边界及验证依据。组件版本和历史交付状态见 [版本源](../../../apps/android/version.properties) 和 [CURRENT](../../CURRENT.md)。后续 iOS 开发从 [交互需求与验收](ios-interaction-requirements.md#android-0150-行为对照与-ios-验收) 进入。
 
-已有 Java 原生 TXT 阅读客户端，是已验证行为参考，不是其他客户端的完整需求源。
+## 格式与可用操作
 
-## Implemented Capabilities
+所有支持格式进入同一书架，支持离线打开、恢复本地位置、书签及可选的单书进度同步。格式能力状态和专项验收见 [能力矩阵](../matrix/capability-matrix.md)。
 
-CAP-LIBRARY、CAP-READING、CAP-TOC、CAP-READING-PREFERENCES、CAP-SYNC-IDENTITY 的 TXT 基线已实现；CAP-SEARCH、CAP-BOOKMARK、CAP-TEXT-COPY、CAP-PROGRESS-SYNC、CAP-CLOUD-DATA-CONTROL 的 TXT 基线有实现，新格式扩展已实现并完成模拟器与隔离服务验证。candidate CAP-AUTO-PAGING 有实现但无正式跨端交付承诺。见 [矩阵](../matrix/capability-matrix.md)。done 表示代码及自动化覆盖，不等于真机或发布验收通过。
-
-本轮已完成、待优化、待验收及尚未承诺范围集中见 [Android / iOS 功能补齐清单](../plans/0.13.0-client-completion-review.md)，其中 Android 为 A01–A04；iOS 裁边不自动作为 Android 的必修需求。
-
-## 多格式实现与验证
-
-PDF/EPUB 已实现本地导入、阅读恢复、搜索、本地书签、主动复制、v2 进度同步及单书云端删除。SQLite v3 保留 TXT 数据与字节语义，旧 v1 传输保持隔离。支持范围与设备测试见 [0.13 开发验证记录](../plans/0.13.0-validation.md)。模拟大文档已有测量；2026-10-23 补齐新格式搜索停止/后台取消/书首范围、常亮设置和 EPUB 主题持久化，并优化 PDF 全书扫描重复遍历页树，见 [Android 后续完成记录](../plans/0.13.0-android-followup.md)。代表性真机性能与最终验收待完成，开发版本保持 0.12.0。
-
-## 能力实现与验证范围
-
-| Capability | Android 实现 | 回归测试 |
+| 格式 | 阅读呈现和位置 | 搜索与复制 |
 |---|---|---|
-| CAP-SEARCH | ICU 扩展字素簇计数；原文大小写不敏感、不重叠匹配，保留字节定位；200 条分批续查及用户手动回绕 | SearchTextRulesTest、ReaderTextSearchTest |
-| CAP-BOOKMARK | 书签列表提供单条删除确认；按具体记录删除，不触碰阅读位置/时间 | BookmarkStoreTest |
-| CAP-SYNC-IDENTITY | 首次手动开启；后续有效配置自动重建，排队时读取最新配置，旧凭据/缓存/提示失效 | ProgressSyncCoordinatorTest |
-| CAP-PROGRESS-SYNC | 定位与比较完成后进入正式阅读；仅实际位移生成时间；远端跳转保留远端时间；离线恢复先比较最新本地状态 | FormalReadingProgressTest、ReadingSyncPhaseTest、SyncRulesTest、ProgressSyncCoordinatorTest |
-| CAP-CLOUD-DATA-CONTROL | 书籍编辑和当前书同步设置提供单书删除；上传/删除串行；本次阅读会话持续暂停上传，关闭重开才解除 | SyncApiClientTest、ReadingSyncPhaseTest、ProgressSyncCoordinatorTest |
+| TXT | 正文分页、字体/字号/行距、目录生成、自动翻页；按原文字节 offset 定位 | 流式书内搜索、页内长按连续拖动选文 |
+| PDF | 原版面、翻页/跳页、缩放/平移、左右裁边、密码解锁；按原页面及归一化页内位置定位 | 允许提取且有文本的文档支持全书搜索，当页有可用文本时支持选文；扫描件可正常阅读 |
+| EPUB | EPUB 2/3 可重排子集、内置目录、离线图片、章节切换及重排恢复；按阅读顺序与正文锚点定位 | 支持的正文可搜索和复制 |
+| CBZ / CBR | 页图及纵向长图、缩放、跳页；按规范页序、页位置与哈希定位 | 搜索入口禁用，图片阅读无选文操作 |
+| MOBI / AZW / AZW3 | 无 DRM 的 MOBI6/KF8 子集、目录、离线图片和排版；按规范正文 UTF-16 位置定位 | 支持的正文可搜索和复制 |
 
-阅读同步仅针对当前前台、活动、非临时搜索的正式阅读书籍；后台和退出后不补传。配置重建、刷新、网络恢复都不能解除单书删除后的上传暂停。未开启同步不依赖后端即可阅读。
+PDF 密码仅用于打开会话。PDF/EPUB 打开失败时可原地重试或返回书架，保留最近有效的位置、阅读时间和书签。漫画按规范页序打开，受压缩方式、图片格式及资源限制。Kindle 与另一端使用同源核心和规范定位，DRM、KFX、AZW4 及固定版式超出支持范围。各格式的限制与样本见 [PDF / EPUB](../multi-format-reading.md)、[漫画](../capabilities/comic-reading.md) 和 [Kindle](../capabilities/kindle-reading.md)。
 
-## 阅读时间与同步边界
+## 书架与导入
 
-以下属于已有能力的实现约束：
+- 系统文件选择器支持混合格式多选。超过 20 个去重 URI 时整批拒绝；同批非 TXT 文档最多导入五本，超限项单独失败。后台依次复制和校验，完整字节相同才跳过。导入中的禁用占位先显示，逐本成功后转为可打开；失败或重复清理临时文件，保留其他书籍和已保存数据。
+- 卡片轻点打开，左滑展开编辑和删除，右滑或点展开的卡片收起。横滑开始后少量纵向偏移不会把手势交给列表；以菜单半宽为吸附阈值。纵滑只滚动书架。长按显示卡片右侧删除按钮，松手仍留在书架。删除需确认，管理模式仍可勾选和批量删除。
+- 本地删除清理应用内副本及关联数据，保留导入源和云端进度。单书云端进度删除有独立入口与确认。
 
-- 导入不生成阅读时间；无阅读时间使用 0 表示未知/未读，不上传。存在云端进度时仍先比较并提示；首次实际位移才生成本地阅读时间。旧记录缺失时间不以当前时刻补齐，已有有效时间保留，不推测或批量清零历史数据。
-- `DEVICE_FORBIDDEN` 进入需手动重新开启状态，用户点击同步刷新重新登记；前台恢复不自动重新登记。身份级 `SYNC_UNAVAILABLE` 不按设备撤销处理。
-- 单书同步校验失败后，即使该书本次应用会话已停止上传，重新打开仍允许本地阅读，不停在比较准备阶段。
-- 每次打开（包括关闭后重开同一本书）建立独立阅读会话标识；旧拉取不得触发已退出书籍的新上传/跳转提示。已经发出的上传不承诺撤回，云端删除的串行顺序保持不变。
-- 回归测试覆盖导入/未知阅读时间持久化、无云端未读书籍、手动设备恢复、单书异常重开、切书与同书重开期间的在途拉取。指定双端真机流程的用户确认、Android 真机性能豁免及未提供的运行日志见 [P8 验收记录](../../architecture/p8-system-validation.md)。
+具体导入和删除边界见 [Android 工程说明](../../../apps/android/README.md#书架操作)。
 
-## 客户端扩展与分类
+## 界面与阅读交互
 
-| 用户行为 | Classification | 当前范围 |
-|---|---|---|
-| 书架横滑、纵滑与长按删除 | A. Existing Product Capability：CAP-LIBRARY；具体手势属 F. Implementation Detail | 横滑展开/收起操作；纵滑不打开书籍或触发长按；长按显示删除按钮，松手不打开；点击删除仍须确认，取消保留数据；导入占位不参与，管理模式保留多选 |
-| 阅读进度条反馈与可见性 | A. Existing Product Capability：CAP-READING；控件样式属 F. Implementation Detail | 左侧从固定 0% 改为当前滑块值，显示一位小数，拖动立即更新，翻页/程序定位同步；明暗主题均提供完整轨道及已读段反差，轨道 6dp、滑块 20dp |
-| 批量导入与重复内容跳过 | A. Existing Product Capability：CAP-LIBRARY | 单次去重 URI 后最多 20 本，超限整批拒绝；逐本完成，单项失败不阻断后续；完整字节相同则跳过，不覆盖旧数据。跨端批量上限、重复策略尚未确认 |
-| 搜索前选择从书首开始 | A. Existing Product Capability：CAP-SEARCH 的候选扩展 | 默认仍从当前页起搜；主动选书首则只搜一遍全书；切换范围清空结果、保留输入，不改正式进度。尚未成为其他客户端要求 |
-| 选取并复制正文 | D. Shared Optional Capability：CAP-TEXT-COPY | 当前页内原文复制；长按后持续按住可双向扩选，回到原词恢复初始选区，松手显示复制/取消，再用端点微调；不改正式进度，不上传正文 |
-| 阶段门控、配置隔离、单书云端删除 | D. Shared Optional Capability 的已有实现 | 分别归入 CAP-PROGRESS-SYNC、CAP-SYNC-IDENTITY、CAP-CLOUD-DATA-CONTROL，不新增能力 |
-| 占位卡片、系统多选、选区拖动锚点与应用内复制浮层 | F. Implementation Detail | 分别服务于导入或复制；正文不启动系统 ActionMode/context 菜单，拖动时隐藏浮层、松手重定位，返回先取消选区。进入选区停止自动翻页，取消不自动恢复。不是独立平台 Feature |
+- 各格式复用浅色/深色主题、圆角浮层和弹窗、图标状态及安全区处理。常规弹窗圆角为 28dp，阅读浮层上栏为 22dp、下栏为 24dp，工具栏图标的触控区域为 48dp。正文由对应格式的阅读视图呈现，常亮仅作用于前台阅读窗口。见 [TXT 界面规格](../../features/reader.md#6-阅读页面与菜单) 和 [界面一致性审计](../../../apps/android/docs/0.14.1-ui-consistency-audit.md)。
+- TXT 上栏优先单行显示字号、搜索、常亮、自动翻页、设置，极窄窗口可换行。下栏放目录、书签、进度和主题。支持展开进度面板，拖动时左侧百分比实时更新，明暗主题均有清晰轨道。文档和漫画保留适用的目录/页码、翻页和进度入口，主题也在下栏。
+- 长按可在保持按下时双向扩选，回到初始词恢复原选区。松手后可拖锚点微调，用户点“复制”才写入原文。TXT 选择时停止自动翻页，选区及复制均保留正式阅读位置、时间和同步状态。见 [正文复制](../capabilities/text-copy.md)。
+- 对无可用文字的内容，禁用适用的文字入口；正文区域保持沉浸阅读。PDF 搜索在探测到任一页有可提取文本后启用，复制以当前页的文字和提取权限为准。漫画、扫描 PDF 继续提供页码导航、进度、书签和同步。能力范围无 OCR。
+- PDF 双指缩放以两指中点对应的内容为焦点。裁边入口在顶部设置，左右独立 0–30%，步长 1%，默认各 10% 且关闭。拖动立即启用并在底部面板上方实时预览；关闭后沿用当前值，“恢复原页”关闭并复位。应用进程内所有 PDF 共用，重启恢复默认。原文件、哈希、书签及同步位置继续以原页坐标为准。见 [裁边记录](../../../apps/android/docs/0.13.0-pdf-crop.md) 和 [缩放验证](../../../apps/android/docs/0.14.2-pdf-zoom-fix.md)。
 
-实现细节及边界见 [Android 阅读交互](../../../apps/android/README.md)。批量导入、去重和搜索范围选择均有跨端意义，不能仅因 Android 先实现就归为平台专属，也不能据此修改其他端范围。
+## 搜索与预览
 
-书架手势和长按确认的测试源码为 `BookRowGesturesTest`、`BookLongPressDeleteTest`；进度反馈/拖动及明暗对比为 `ReaderProgressControlTest`；持续拖动扩选为 `ReaderLongPressDragTest`、`ReaderTextSelectionTest`。这些测试不等同新增真机验收。本轮审查覆盖 `17276cd`、`610ec0d`、`8bab636`；构建号策略属 F，不新增产品能力。iOS 后续范围及已有复制实现见 [iOS 交互需求](ios-interaction-requirements.md)。
+- TXT、PDF、EPUB、Kindle 有输入框右侧的两个起搜按钮，分别从当前位置和书首开始。结果以两位小数的位置百分比开头，按格式定位计算进度。首个命中前后各预留 20 字并对齐字符边界，片段内从首个命中开始的完整匹配合为一行并高亮，首个命中为跳转目标。每批最多 200 行。
+- TXT 提交即收起键盘，点输入框重新唤起。键盘可见时轻点列表先收键盘；待收起后再点结果才打开预览。结果近底续载，底部浮层显示简短计数，手动回绕入口随列表排在最后。预览中前后翻页、返回后恢复原列表滚动位置、查询和续载状态。见 [TXT 搜索规格](../../features/reader.md#8-书内搜索)。
+- PDF、EPUB、Kindle 使用圆角搜索与结果弹窗，可以停止或替换查询。续载和回绕在弹窗中显式触发。文档预览可恢复正式阅读，也可用搜索入口重新调出原结果；TXT 列表浮层及滚动恢复属于当前 TXT 界面。
+- 搜索查询和预览独立于正式位置。临时阅读保留正式进度和阅读时间，暂停进度上传。退出后恢复原正式阅读位置。搜索、正文、选区和书签均留在本机。共同搜索规则见 [CAP-SEARCH](../capabilities/search.md)。
 
-## 0.14.1 新增能力与验收状态
+## 本地数据与同步
 
-0.14.1 的 CAP-COMIC-READING（CBZ/CBR）与 CAP-KINDLE-READING（无 DRM MOBI/AZW/AZW3）已接入正式链路，复用书库、书签、偏好和同步；Kindle 支持适用的搜索/复制，漫画不做 OCR。Android owner 已交付同源 Kindle 宿主、六原包向量、SQLite v5、293项单元、lint 与模拟器流程，见[本端记录](../../../apps/android/docs/0.14.1-kindle-delivery.md)；六原包真正双端五阶段接续已[通过](../plans/0.14.1-kindle-cross-client-validation.md)。格式能力保留 partial，真机性能/压力/样本及整版出口待验，不再表示尚未实施。新增界面遵循 Android TXT 阅读器的布局、操作逻辑、菜单/弹窗、按钮样式和主题（R014-15）。Android agent 负责本端代码、桥接/构建、迁移/测试与说明，消费并复验 iOS agent 负责的公共契约/Backend/共享夹具。详见 [需求与验收](../plans/0.14.1.md)及 [agent 交接](../plans/0.14.1-agent-handoff.md)。
+- SQLite v5 保存书库、进度、目录、书签、偏好和同步状态，迁移保留已有 TXT、PDF、EPUB 和漫画数据。原书保留在应用文件目录，Token 由 Android Keystore 保护。详见 [本地存储契约](../../architecture/local-storage-contract.md)。
+- TXT 使用 v1 字节定位；其他格式使用 v2 类型化定位。按原始文件身份同步当前前台、活动、非临时的正式阅读书籍。导入及恢复旧位置不会生成阅读时间；未知时间为 0 且不上传。有远端位置先比较，远端接受保留远端时间。离线恢复先比较最新本地位置，后台或退出后不补传。
+- 同步首次手动开启；有效配置变更自动重建，旧请求、凭据和提示失效。设备撤销后需手动恢复；身份不可用和单书校验失败有各自边界，仍可本地阅读。来源设备名响应校验上限为契约规定的 80 字符。
+- 单书云端删除与上传串行，成功后本次阅读会话暂停上传。配置刷新或网络恢复不解除暂停，关闭重开才重新比较。详见 [进度同步](../capabilities/progress-sync.md) 和 [云端数据控制](../capabilities/cloud-data-control.md)。
 
-CAP-PDF-READING、CAP-EPUB-READING：已按 Android PDF → EPUB → iOS 顺序接入，格式阅读实现与跨端定位测试已完成；后续版本验收见 [0.13 记录](../plans/0.13.0-validation.md)。不改变 TXT 的平台交互。
+## 验证与覆盖边界
 
-## Unsupported Capabilities
-
-暂无明确排除的正式能力；缺失不等于 unsupported。身份删除已从产品范围排除，不另建客户端能力。
-
-## Client-specific Features
-
-本次盘点未确认独立的平台专属产品功能。系统文件选择、安全凭据存储及渲染技术属于能力实现，不单独创建 Feature。
-
-## Implementation Notes
-
-P2 将导入、书库、搜索、目录/书签、偏好与阅读任务生命周期提取为用例及适配器，分类为 Implementation Detail，不新增 Capability 或平台 Feature。从书首搜索的临时返回位置仍保留搜索前正式位置，修复原实现误用起搜位置的缺陷；能力定义不变。P3 将同步比较状态、配置会话、网络执行与正式进度提交分离，时钟/传输可替换；属于 Implementation Detail，API 和已确认业务语义不变。
-
-P6 将书库、进度、书签、目录、非敏感设置与同步状态迁入 `xlib.db`；`ReadingPreferences` 等 typed Store 通过 `LocalDatabase` 访问。TXT 仍在应用文件目录，Token 仍使用 Android Keystore 保护的现有密文。迁移失败回退 legacy，成功后不双写；legacy 清理由 P7 独立执行。这是 Implementation Detail，不改变 Capability 或同步契约。
-
-P7.1–P7.3 已在 0.11.0 draft 完成：业务 Store 只访问 SQLite；Schema v2 只在检测到 0.10.0 migration ledger 且校验通过后清理 allowlist；旧格式 parser 已删除。Token 密文/IV、Keystore alias、TXT 和 SQLite 保留。用户已确认 0.10.0 完成 Android 真机测试和发布；未提供的设备明细不补写。当前升级与清理边界见 [Legacy Persistence Cleanup](../../architecture/legacy-persistence-cleanup.md)。
-
-StaticLayout、连续缓存与分页窗口均属技术实现。具体原生交互见 [reader](../../features/reader.md)，存储约束见 [Local Storage Contract](../../architecture/local-storage-contract.md)，实现边界见 [architecture](../../architecture.md)。源码位于 [apps/android](../../../apps/android/)。
-
-搜索使用固定版本 ICU4J，以兼容 min SDK 23 的用户感知字符计数；需在发布验收关注包体及低端设备开销。详细检查结果统一见 [CURRENT](../../CURRENT.md)。不自动继承其他客户端的平台专属 Feature。
-
-来源设备名称响应校验已与契约对齐为最多 80 个字符；新增互通测试覆盖超过 20 字符的合法名称。
+- 2026-12-04 在 build 124 工作树重新执行 304 项 Android 单元测试及 Debug Lint，均通过。本轮更新文档，设备和服务证据引用已有测试记录。
+- 0.15.0 源码回归入口包括书架手势与长按删除、进度轨道、长按连续扩选、搜索分页、位置百分比和分组。Android UI 用例覆盖键盘显隐、回绕尾部位置、翻页后恢复列表位置和文档停止/重启搜索。见 [Android 单元测试](../../../apps/android/app/src/test/java/com/xlib/txtreader/) 和 [设备测试](../../../apps/android/app/src/androidTest/java/com/xlib/txtreader/)。
+- 多格式模拟器、实际部署 HTTPS 服务及跨端接续有历史测试证据，详见 [Android 全流程服务器记录](../../../apps/android/docs/0.14.1-server-full-flow-test.md)、[漫画接续](../plans/0.14.1-comic-cross-client-validation.md) 和 [Kindle 接续](../plans/0.14.1-kindle-cross-client-validation.md)。代表性 Android 真机、复杂样本、完整性能预算与发布验收按 [能力矩阵](../matrix/capability-matrix.md) 跟踪。

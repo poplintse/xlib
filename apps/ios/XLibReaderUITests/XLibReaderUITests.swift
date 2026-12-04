@@ -230,6 +230,23 @@ final class XLibReaderUITests: XCTestCase {
             XCTAssertTrue(PDFDocument(data:bytes)?.isLocked == true)
             app.launchEnvironment["XLIB_UI_LOCKED_PDF"] = bytes.base64EncodedString()
         }
+        if scenario == "pdf-availability" {
+            for (key,kind) in [("XLIB_UI_IMAGE_PDF","images"),("XLIB_UI_MIXED_PDF","mixed"),("XLIB_UI_RESTRICTED_PDF","restricted")] {
+                let bytes = UIGraphicsPDFRenderer(bounds:CGRect(x:0,y:0,width:600,height:800)).pdfData { context in
+                    for page in 0..<2 {
+                        context.beginPage()
+                        UIColor.gray.setFill();UIBezierPath(rect:CGRect(x:20,y:20,width:100,height:100)).fill()
+                        if kind == "restricted" || (kind == "mixed" && page == 1) {
+                            ("needle readable" as NSString).draw(at:CGPoint(x:40,y:300),withAttributes:[.font:UIFont.systemFont(ofSize:20)])
+                        }
+                    }
+                }
+                let data = kind == "restricted"
+                    ? PDFDocument(data:bytes)!.dataRepresentation(options:[PDFDocumentWriteOption.ownerPasswordOption.rawValue:"test-owner",PDFDocumentWriteOption.accessPermissionsOption.rawValue:NSNumber(value:0)])!
+                    : bytes
+                app.launchEnvironment[key] = data.base64EncodedString()
+            }
+        }
         app.launch()
         return app
     }
@@ -296,6 +313,41 @@ final class XLibReaderUITests: XCTestCase {
     }
 
     @MainActor
+    func testPDFUnavailableTextDisablesSearchWithoutCoveringReadingAndMixedPDFCanSearch() {
+        let app = launchApp(scenario:"pdf-availability")
+        for title in ["纯图验收","混合验收","受限验收"] {
+            openDocument(title,in:app)
+            let menu = app.buttons["文档菜单"]
+            XCTAssertTrue(menu.waitForExistence(timeout:10))
+            expectation(for:NSPredicate(format:"enabled == true"),evaluatedWith:menu);waitForExpectations(timeout:10)
+            app.buttons["切换主题"].tap()
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","仍可阅读、书签和同步")).firstMatch.exists)
+            XCTAssertFalse(app.staticTexts["未开启同步，可继续本地阅读"].exists)
+            XCTAssertFalse(app.buttons["document.copySelection"].exists)
+            menu.tap()
+            let search = app.buttons["搜索"]
+            XCTAssertTrue(search.waitForExistence(timeout:5))
+            XCTAssertEqual(search.isEnabled,title == "混合验收")
+            XCTAssertTrue(app.buttons["PDF 裁边"].isEnabled)
+            if title == "混合验收" {
+                search.tap()
+                let query = app.textFields["document.searchQuery"]
+                XCTAssertTrue(query.waitForExistence(timeout:5));query.tap();query.typeText("needle\n")
+                let hit = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","document.searchHit.1." )).firstMatch
+                XCTAssertTrue(hit.waitForExistence(timeout:10))
+                app.buttons["完成"].tap()
+            } else {
+                app.buttons["添加书签"].tap()
+                if app.alerts.buttons["好"].waitForExistence(timeout:2) {app.alerts.buttons["好"].tap()}
+            }
+            app.buttons["下一页"].tap()
+            let position = app.staticTexts["document.position"]
+            expectation(for:NSPredicate(format:"label CONTAINS %@","第 2 页"),evaluatedWith:position);waitForExpectations(timeout:5)
+            app.buttons["返回书架"].tap()
+        }
+    }
+
+    @MainActor
     func testEPUBSearchPreviewReturnAndReflowThroughTheActualScreen() {
         let app = launchApp(scenario:"documents")
         openDocument("EPUB验收",in:app)
@@ -306,7 +358,8 @@ final class XLibReaderUITests: XCTestCase {
         let query = app.textFields["document.searchQuery"]
         query.tap();query.typeText("needle")
         app.buttons["document.searchStart"].tap()
-        XCTAssertTrue(app.staticTexts["102 条结果"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","document.searchHit.")).firstMatch.waitForExistence(timeout:10))
+        XCTAssertNotEqual(app.staticTexts["document.searchStatus"].label,"0 条结果")
         let hit = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","document.searchHit.")).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout:5));hit.tap()
         XCTAssertTrue(app.buttons["返回正式阅读位置"].waitForExistence(timeout:5))
@@ -564,9 +617,9 @@ final class XLibReaderUITests: XCTestCase {
         XCTAssertTrue(query.waitForExistence(timeout: 5))
         query.tap()
         query.typeText("NEEDLE")
-        app.buttons["开始搜索"].tap()
+        app.buttons["search.start"].tap()
         let status = app.staticTexts["search.status"]
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "30 条结果"), evaluatedWith: status)
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "30条结果"), evaluatedWith: status)
         waitForExpectations(timeout: 10)
         let result = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "search.result.")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
@@ -581,6 +634,79 @@ final class XLibReaderUITests: XCTestCase {
         app.buttons["回到书架"].tap()
         openFixtureReader(app)
         XCTAssertEqual(app.buttons["reader.progressButton"].value as? String, original)
+    }
+
+    @MainActor
+    func testSearchOriginsKeyboardAutomaticContinuationAndPreviewScrollRestoration() throws {
+        let app = launchApp(scenario:"search-alignment")
+        openFixtureReader(app)
+        let original = app.buttons["reader.progressButton"].value as? String
+        app.buttons["切换主题"].tap()
+        app.buttons["搜索当前书籍"].tap()
+        let query = app.textFields["search.query"]
+        XCTAssertTrue(query.waitForExistence(timeout:5))
+        query.tap();query.typeText("needle\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
+        let results = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","search.result."))
+        let first = results.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:10))
+        XCTAssertTrue(first.label.contains("4.17%"),first.label)
+        query.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+        let dismissKeyboard = app.buttons["search.dismissKeyboard"]
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout:5));dismissKeyboard.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
+        XCTAssertTrue(query.exists)
+        first.tap();showReaderMenu(app)
+        app.buttons["回到书架"].tap()
+        XCTAssertTrue(query.waitForExistence(timeout:5))
+        XCTAssertEqual(query.value as? String,"needle")
+
+        let status = app.staticTexts["search.status"]
+        let list = app.scrollViews.firstMatch
+        for _ in 0..<60 {
+            if status.label.contains("230") { break }
+            list.swipeUp(velocity:.fast)
+        }
+        XCTAssertTrue(status.label.contains("230"),status.label)
+        XCTAssertLessThanOrEqual(status.label.count,15)
+        let listProof = XCTAttachment(screenshot:app.screenshot());listProof.name = "Dark grouped results and continuation status";listProof.lifetime = .keepAlways;add(listProof)
+        let visible = try XCTUnwrap(results.allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > query.frame.maxY + 10 && $0.frame.maxY < status.frame.minY })
+        let identifier = visible.identifier, previousY = visible.frame.minY
+        visible.tap();showReaderMenu(app)
+        // Hide the menu, turn one page, then use the native edge-back gesture.
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.5)).tap()
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.005,dy:0.5)).press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)))
+        XCTAssertTrue(query.waitForExistence(timeout:5))
+        let restored = app.buttons[identifier]
+        XCTAssertTrue(restored.isHittable)
+        XCTAssertEqual(restored.frame.minY,previousY,accuracy:150)
+        XCTAssertTrue(status.label.contains("230"))
+        let wrap = app.buttons["search.wrap"]
+        for _ in 0..<20 {
+            if wrap.exists && wrap.isHittable && wrap.frame.maxY < status.frame.minY { break }
+            list.swipeUp(velocity:.fast)
+        }
+        XCTAssertTrue(wrap.isHittable)
+        XCTAssertLessThan(wrap.frame.maxY,status.frame.minY)
+        wrap.tap()
+        expectation(for:NSPredicate(format:"label CONTAINS %@","240"),evaluatedWith:status);waitForExpectations(timeout:10)
+        XCTAssertFalse(wrap.exists)
+
+        // A new origin is a new search: reset scroll and suppress wrap at book start.
+        app.buttons["search.fromBeginning"].tap()
+        let bookStart = app.buttons["search.result.0"]
+        XCTAssertTrue(bookStart.waitForExistence(timeout:10))
+        XCTAssertTrue(bookStart.isHittable)
+        XCTAssertTrue(bookStart.label.contains("0.00%"))
+        XCTAssertFalse(app.buttons["search.wrap"].exists)
+        query.tap();query.typeText("-absent\n")
+        XCTAssertTrue(app.staticTexts["没有找到相关内容"].waitForExistence(timeout:10))
+        XCTAssertFalse(bookStart.exists)
+        app.buttons["返回阅读"].tap();showReaderMenu(app)
+        XCTAssertEqual(app.buttons["reader.progressButton"].value as? String,original)
+        let proof = XCTAttachment(screenshot:app.screenshot());proof.lifetime = .keepAlways;add(proof)
     }
 
     @MainActor

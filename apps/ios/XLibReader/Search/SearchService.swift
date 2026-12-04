@@ -5,7 +5,9 @@ struct SearchResult: Identifiable, Hashable, Sendable {
     let id: Int64
     let offset: Int64
     let excerpt: String
-    let highlight: Range<Int>
+    let highlights: [Range<Int>]
+    let matchOffsets: [Int64]
+    var highlight: Range<Int> { highlights[0] }
 }
 
 actor SearchService {
@@ -37,10 +39,11 @@ actor SearchService {
             let combined = carry + segment.text
             let combinedMap = try ByteOffsetMap(text: combined, encoding: book.encoding)
             let text = combined as NSString
-            // Delay the trailing query-sized region until the next segment so
-            // a match split across reads wins before any overlapping match.
-            let suffix = String(combined.suffix(needle.utf16.count))
-            let safeEnd = segment.endOffset >= end ? text.length : text.length - suffix.utf16.count
+            // Delay the trailing query and right context until the next read.
+            // Retain left context too, without changing original byte offsets.
+            let suffix = String(combined.suffix(needle.count + 40))
+            let pending = String(combined.suffix(needle.count + 20))
+            let safeEnd = segment.endOffset >= end ? text.length : text.length - pending.utf16.count
             var range = NSRange(location: 0, length: text.length)
             while range.length > 0 {
                 try Task.checkCancellation()
@@ -52,16 +55,19 @@ actor SearchService {
                 let overlapsPrevious = absoluteOffset < nextMatchOffset
                 let matchEnd = combinedStart + Int64(try combinedMap.byteOffset(forUTF16Index: found.location + found.length))
                 if absoluteOffset >= end { break }
-                let contextStart = max(0, found.location - 45)
-                let contextEnd = min(text.length, found.location + found.length + 45)
-                let context = text.rangeOfComposedCharacterSequences(for: NSRange(location: contextStart, length: contextEnd - contextStart))
-                let excerpt = text.substring(with: context)
                 if absoluteOffset >= nextMatchOffset && matchEnd <= end {
-                    results.append(SearchResult(id: absoluteOffset, offset: absoluteOffset, excerpt: excerpt, highlight: (found.location - context.location)..<(found.location - context.location + found.length)))
-                    nextMatchOffset = matchEnd
+                    let lower = try combinedMap.utf16Index(forByteOffset: Int(max(0, nextMatchOffset - combinedStart)))
+                    let upper = try combinedMap.utf16Index(forByteOffset: Int(min(Int64(combinedMap.totalBytes), end - combinedStart)))
+                    let snippet = SearchSnippet(source: text, first: found, query: needle, lowerBound: lower, upperBound: upper)
+                    let positions = try snippet.matches.map { combinedStart + Int64(try combinedMap.byteOffset(forUTF16Index: $0.location)) }
+                    nextMatchOffset = combinedStart + Int64(try combinedMap.byteOffset(forUTF16Index: snippet.matchedThrough))
+                    results.append(SearchResult(id: absoluteOffset, offset: absoluteOffset, excerpt: snippet.text, highlights: snippet.highlights, matchOffsets: positions))
                     if results.count == batchLimit {
-                        return Batch(results: results, nextOffset: matchEnd, exhausted: matchEnd >= end)
+                        return Batch(results: results, nextOffset: nextMatchOffset, exhausted: nextMatchOffset >= end)
                     }
+                    let next = snippet.matchedThrough
+                    range = NSRange(location: next, length: text.length - next)
+                    continue
                 }
                 // Overlap retained from an earlier segment may begin before
                 // the last accepted match; do not let it skip the next match.

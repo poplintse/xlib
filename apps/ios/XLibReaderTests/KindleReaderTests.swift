@@ -145,8 +145,8 @@ import XCTest
         XCTAssertTrue(added);XCTAssertFalse(duplicate);model.error = nil
         model.query = "NEEDLE";model.search(reset:true,fromBeginning:true)
         try await wait {!model.searching};XCTAssertEqual(model.hits.count,200)
-        model.search();try await wait {!model.searching};XCTAssertEqual(model.hits.count,400)
-        model.search();try await wait {!model.searching};XCTAssertEqual(model.hits.count,450)
+        model.search();try await wait {!model.searching};XCTAssertEqual(model.hits.count,225)
+        XCTAssertEqual(model.hits.reduce(0){$0+$1.snippet.matches.count},450)
         XCTAssertTrue(model.searchExhausted);XCTAssertFalse(model.searchCanWrap)
         model.showHit(try XCTUnwrap(model.hits.last));model.rendererCompleted(try XCTUnwrap(model.command).id,success:true)
         XCTAssertTrue(model.temporary);XCTAssertEqual(model.formal,target);XCTAssertEqual(model.readAt,time)

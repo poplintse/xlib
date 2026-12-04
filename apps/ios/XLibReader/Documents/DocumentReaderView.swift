@@ -45,11 +45,12 @@ struct DocumentReaderView: View {
     private func reader(_ model: DocumentReaderModel) -> some View {
         @Bindable var reader = model
         return VStack(spacing:0) {
-            HStack {
+            XLGlassToolbar(theme:settings.settings.theme,cornerRadius:22,padding:6) { HStack {
                 Button { dismiss() } label: { Image(systemName:"chevron.left").padding(10) }.accessibilityLabel("返回书架")
                 Text(book.title).font(.headline).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                 Menu {
-                    Button("搜索") { sheet = .search }
+                    Button("搜索") { sheet = .search }.disabled(!model.canSearch)
+                    if let notice = model.textNotice { Text(notice) }
                     Button("书签") { sheet = .bookmarks }
                     Button("添加书签") { Task { await model.addBookmark() } }
                     if model.pdf != nil {
@@ -62,9 +63,13 @@ struct DocumentReaderView: View {
                     }
                     Button("刷新同步") { Task { await model.compare() } }
                     Button("删除此书云端进度",role:.destructive) { confirmCloudDelete = true }
+                    Text(model.preparingSync ? "正在比较云端位置…" : model.syncMessage)
                 } label: { Image(systemName:"ellipsis.circle").padding(10) }
                 .accessibilityLabel("文档菜单").disabled(!model.ready)
-            }.padding(.horizontal,6)
+                XLIconButton(theme:settings.settings.theme,size:44,action:{settings.update{$0.theme = $0.theme == .dark ? .light : .dark}}) {
+                    Image(systemName:settings.settings.theme == .dark ? "sun.max.fill" : "moon.fill")
+                }.accessibilityLabel("切换主题")
+            } }.padding(.horizontal,6).padding(.vertical,4)
             if model.loading { ProgressView("正在读取原文件…").frame(maxWidth:.infinity,maxHeight:.infinity) }
             else if let failure = model.openFailure {
                 ContentUnavailableView {
@@ -80,10 +85,12 @@ struct DocumentReaderView: View {
                     EPUBReadingSurface(document:epub,model:model,settings:settings.settings,link:{ handleLink($0,model:model) })
                 }
             } else { ContentUnavailableView("需要打开密码",systemImage:"lock.doc",description:Text("密码仅用于本次阅读，关闭后需要重新输入")) }
-            if let notice = model.textNotice { Text(notice).font(.caption).padding(6).frame(maxWidth:.infinity).background(settings.settings.theme.surfaceVariant) }
             if !model.selection.isEmpty {
                 HStack {
-                    Button("复制") { UIPasteboard.general.string = model.selection; model.selection = "" }
+                    Button("复制") {
+                        guard model.canCopyCurrentPage else { return }
+                        UIPasteboard.general.string = model.selection; model.selection = ""
+                    }.disabled(!model.canCopyCurrentPage)
                         .accessibilityIdentifier("document.copySelection").accessibilityValue(model.selection)
                     Button("取消选取") { model.selection = "" }
                         .accessibilityIdentifier("document.cancelSelection")
@@ -105,9 +112,9 @@ struct DocumentReaderView: View {
                     }.disabled(!model.canNavigate)
                 }.padding(.bottom,5)
             }
-            Text(model.preparingSync ? "正在比较云端位置…" : model.syncMessage).font(.caption2).padding(4)
         }
         .foregroundStyle(settings.settings.theme.text).tint(settings.settings.theme.accent)
+        .preferredColorScheme(settings.settings.theme.colorScheme)
         .sheet(item:$sheet) { selected in
             NavigationStack {
                 Group {
@@ -152,21 +159,7 @@ struct DocumentReaderView: View {
         } message: { Text(externalLink?.absoluteString ?? "") }
     }
     private func search(_ model: DocumentReaderModel) -> some View {
-        @Bindable var reader = model
-        return VStack {
-            HStack { TextField("2–32 个字素簇",text:$reader.query).accessibilityIdentifier("document.searchQuery").textFieldStyle(.roundedBorder).onSubmit { model.search(reset:true) }; Button("搜索") {model.search(reset:true)}.accessibilityIdentifier("document.searchStart") }.padding()
-            Button("从书首搜索") { model.search(reset:true,fromBeginning:true) }.accessibilityIdentifier("document.searchFromBeginning")
-            List(Array(model.hits.enumerated()),id:\.offset) { _, hit in
-                Button { model.showHit(hit); sheet = nil } label: { VStack(alignment:.leading) { Text("第 \(hit.unit + 1) \(model.pdf != nil ? "页" : "章")").font(.caption); Text(hit.excerpt).lineLimit(3) } }.accessibilityIdentifier("document.searchHit.\(hit.unit).\(hit.offset)")
-            }
-            Text(model.searching ? "正在搜索…" : "\(model.hits.count) 条结果").font(.caption).accessibilityIdentifier("document.searchStatus")
-            if model.searching { HStack { ProgressView(); Button("停止搜索") { model.cancelSearch() } } }
-            else if !model.hits.isEmpty || model.searchExhausted {
-                if !model.searchExhausted { Button("继续加载 200 条") {model.search()} }
-                else if model.searchCanWrap { Button("已到书尾，从书首回绕") {model.search(wrap:true)}.accessibilityIdentifier("document.searchWrap") }
-                else { Text("已完成一轮搜索").font(.caption).accessibilityIdentifier("document.searchComplete") }
-            }
-        }.navigationTitle("搜索原文")
+        DocumentSearchPanel(model:model,theme:settings.settings.theme) { sheet = nil }
     }
     private func bookmarks(_ model: DocumentReaderModel) -> some View {
         List {
@@ -203,9 +196,21 @@ struct DocumentReaderView: View {
     }
 }
 
-struct PDFReadingSurface: UIViewRepresentable {
+struct PDFReadingSurface: View {
     let document: PDFDocument
     let model: DocumentReaderModel
+    var body: some View {
+        // Observe display state in a SwiftUI body, independently of commands.
+        PDFNativeSurface(document:document,model:model,crop:model.pdfCrop,command:model.command,selection:model.selection)
+    }
+}
+
+private struct PDFNativeSurface: UIViewRepresentable {
+    let document: PDFDocument
+    let model: DocumentReaderModel
+    let crop: PDFCropSettings
+    let command: DocumentReaderModel.Command?
+    let selection: String
     func makeCoordinator() -> Coordinator { Coordinator(model:model) }
     func makeUIView(context:Context) -> PDFView {
         let view = PDFCropView();view.document = document;view.autoScales = true;view.displayBox = .cropBox;view.displayMode = .singlePageContinuous;view.displayDirection = .vertical;view.backgroundColor = .secondarySystemBackground
@@ -217,8 +222,12 @@ struct PDFReadingSurface: UIViewRepresentable {
     }
     func updateUIView(_ view:PDFView,context:Context) {
         let coordinator = context.coordinator
-        if model.selection.isEmpty, view.currentSelection != nil, coordinator.selectionWasPresent {view.clearSelection();coordinator.selectionWasPresent = false}
-        guard let command = model.command, coordinator.command != command.id || coordinator.cropNeedsUpdate, case .pdf(let p,_,let y) = command.locator, let page = document.page(at:p) else {return}
+        if selection.isEmpty, view.currentSelection != nil, coordinator.selectionWasPresent {view.clearSelection();coordinator.selectionWasPresent = false}
+        if coordinator.command == command?.id, coordinator.cropNeedsUpdate {
+            coordinator.updateCropAtViewport()
+            return
+        }
+        guard let command, coordinator.command != command.id || coordinator.cropNeedsUpdate, case .pdf(let p,_,let y) = command.locator, let page = document.page(at:p) else {return}
         coordinator.command = command.id; coordinator.restoring = true; coordinator.userMoved = false
         coordinator.applyCrop(around: page)
         view.go(to:page)
@@ -320,6 +329,38 @@ struct PDFReadingSurface: UIViewRepresentable {
             let x = min(maximum, max(minimum, scroll.contentOffset.x + delta))
             scroll.setContentOffset(CGPoint(x: x, y: scroll.contentOffset.y), animated: false)
         }
+        /// Re-layout must not reset a user's off-center pinch/pan to the last
+        /// navigation command (which can predate many native scroll gestures).
+        func updateCropAtViewport() {
+            guard !restoring, let view,
+                  let page = view.page(for:CGPoint(x:view.bounds.midX,y:view.bounds.midY),nearest:true) else { return }
+            let oldScale = view.scaleFactor
+            let box = page.bounds(for:.cropBox)
+            let width = page.rotation % 180 == 0 ? box.width : box.height
+            // PDFKit's scaleFactorForSizeToFit can reflect a manually set
+            // scale. Compare against geometric width fit instead.
+            let reference = view.bounds.width / max(1,width)
+            let zoomed = oldScale > reference * 1.02
+            let point = CGPoint(x:view.bounds.midX,y:zoomed ? view.bounds.midY : view.bounds.minY + 20)
+            let anchor = view.convert(point,to:page)
+            restoring = true; userMoved = false
+            applyCrop(around:page)
+            if zoomed { view.autoScales = false; view.scaleFactor = max(view.minScaleFactor,oldScale) }
+            else { fitCropWidth(page) }
+            restoreViewport(anchor:anchor,on:page,at:point)
+            if !zoomed { centerCroppedPage(page) }
+            restoring = false
+        }
+        func restoreViewport(anchor:CGPoint,on page:PDFPage,at point:CGPoint) {
+            guard let view, let scroll = observedScroll else { return }
+            view.go(to:PDFDestination(page:page,at:anchor)); view.layoutIfNeeded()
+            let actual = view.convert(anchor,from:page)
+            let minimum = CGPoint(x:-scroll.adjustedContentInset.left,y:-scroll.adjustedContentInset.top)
+            let maximum = CGPoint(x:max(minimum.x,scroll.contentSize.width-scroll.bounds.width+scroll.adjustedContentInset.right),
+                                  y:max(minimum.y,scroll.contentSize.height-scroll.bounds.height+scroll.adjustedContentInset.bottom))
+            scroll.setContentOffset(CGPoint(x:min(maximum.x,max(minimum.x,scroll.contentOffset.x+actual.x-point.x)),
+                                            y:min(maximum.y,max(minimum.y,scroll.contentOffset.y+actual.y-point.y))),animated:false)
+        }
         func refitForWidthChange() {
             guard !restoring, model.pdfCrop.enabled, let view,
                   let page = view.page(for: CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), nearest: true) else { return }
@@ -335,11 +376,11 @@ struct PDFReadingSurface: UIViewRepresentable {
             guard !restoring, !applyingCrop, model.pdfCrop.enabled, let view,
                   let page = view.page(for: CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), nearest: true) else { return }
             let anchor = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.minY + 20), to: page)
+            let scale = view.scaleFactor
             restoring = true
             if applyCrop(around: page) {
-                fitCropWidth(page)
-                view.go(to: PDFDestination(page: page, at: anchor))
-                centerCroppedPage(page)
+                view.scaleFactor = scale
+                restoreViewport(anchor:anchor,on:page,at:CGPoint(x:view.bounds.midX,y:view.bounds.minY+20))
             }
             restoring = false
         }

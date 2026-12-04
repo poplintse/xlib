@@ -24,7 +24,7 @@ Introduced From: 用户提出新增 PDF 文档阅读需求，并确认先 Androi
 - 密码默认仅用于当前打开会话内存，不自动记住，不进入普通数据库、缓存、日志或同步；关闭/取消后释放。不持久化解密正文或不受保护的敏感派生内容。
 - 未解锁不能比较/应用云端定位、更新阅读时间或上传；可定位后先恢复及比较，用户选择并完成定位后才正式阅读。
 - 支持常见打开密码 PDF；具体加密兼容样本在实现前明确，不承诺破解密码或绕过文档权限。格式/加密不支持应区别于错误密码。
-- 扫描件无文本层或提取受限时明确搜索/复制不可用，阅读、书签和位置同步仍可用；不隐含 OCR。
+- 无可提取文本的扫描件禁用文字搜索和复制，阅读、书签和位置同步仍可用。混合 PDF 可搜索其他含可提取文字的页，复制按当前页及权限判断。正文保持简洁，OCR 超出范围。
 
 ## Data
 
@@ -55,7 +55,7 @@ macOS、Web、Windows 未评估，见 [矩阵](../matrix/capability-matrix.md)�
 
 ## Related Capabilities
 
-iOS 另有全局生效、不持久化、仅影响显示的手动左右裁边，见 [iOS 裁边交互](../clients/ios-interaction-requirements.md#pdf-阅读显示裁边2026-10-23-新增)。不改原文件或 typed 位置契约，不要求其他客户端采用相同交互。
+Android 和 iOS 均支持手动左右裁边，应用运行期间全局共用，调整后仍沿用原页面定位和文件身份。控件与验收见 [Android 裁边说明](../../../apps/android/README.md#pdf-显示裁边) 和 [iOS 裁边交互](../clients/ios-interaction-requirements.md#pdf-阅读显示裁边2026-10-23-新增)。
 
 [CAP-LIBRARY](library.md)、[CAP-READING](reading.md)、[CAP-EPUB-READING](epub-reading.md)、[CAP-PROGRESS-SYNC](progress-sync.md)、[CAP-SEARCH](search.md)、[CAP-BOOKMARK](bookmark.md)、[CAP-TEXT-COPY](text-copy.md)。
 

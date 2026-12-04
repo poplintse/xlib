@@ -38,7 +38,11 @@ final class DocumentReaderModel {
     private(set) var temporary = false
     private(set) var syncMessage = "未开启同步，可继续本地阅读"
     private(set) var bookmarks: [DocumentBookmark] = []
-    private(set) var hits: [DocumentSearchHit] = []
+    private(set) var hits: [ReaderSearchHit] = []
+    var searchResultAnchor: String?
+    private(set) var pdfHasSearchableText = false
+    private(set) var checkingPDFText = false
+    private var textAvailabilityTask: Task<Void, Never>?
     private(set) var searching = false
     private(set) var searchExhausted = false
     private(set) var searchWrapped = false
@@ -63,7 +67,7 @@ final class DocumentReaderModel {
     private var promptedVersion: String?
     private var timer: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
-    private var searchCursor: DocumentTextSearch?
+    private var searchCursor: ReaderDocumentSearch?
     private var searchGeneration = UUID()
     private var searchQuery: String?
     private var closed = false
@@ -81,6 +85,7 @@ final class DocumentReaderModel {
         openingTask?.cancel()
         generation = UUID(); navigationGeneration = UUID(); pendingNavigation = nil
         cancelSearch(); timer?.cancel(); timer = nil; remote = nil; temporary = false; selection = ""
+        textAvailabilityTask?.cancel(); pdfHasSearchableText = false; checkingPDFText = false
         loading = true; ready = false; command = nil; renderedCommandID = nil; openFailure = nil; error = nil
         originalPDFBoxes.removeAll()
         do {
@@ -136,7 +141,24 @@ final class DocumentReaderModel {
         command = formal.map { Command(locator:$0) }
         bookmarks = try await store.documentBookmarks(bookID:book.id)
         loading = false
+        checkPDFTextAvailability()
         // Renderer must acknowledge a successful restore before comparison or uploads.
+    }
+    private func checkPDFTextAvailability() {
+        textAvailabilityTask?.cancel()
+        guard let pdf, pdf.allowsCopying else { return }
+        checkingPDFText = true
+        let request = openGeneration
+        textAvailabilityTask = Task { [weak self] in
+            for index in 0..<pdf.pageCount {
+                guard let self, !Task.isCancelled, !closed, openGeneration == request else { return }
+                let hasText = autoreleasepool { !(pdf.page(at:index)?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+                if hasText { pdfHasSearchableText = true; checkingPDFText = false; return }
+                if index.isMultiple(of:4) { await Task.yield() }
+            }
+            guard let self, !Task.isCancelled, !closed, openGeneration == request else { return }
+            checkingPDFText = false
+        }
     }
     func valid(_ locator: DocumentLocator) -> Bool {
         guard (try? locator.validated()) != nil else { return false }
@@ -148,6 +170,12 @@ final class DocumentReaderModel {
         }
     }
     var canNavigate: Bool { ready && !preparingSync && remote == nil && !loading && openFailure == nil }
+    var canSearch: Bool { canNavigate && (reflowDocument != nil || pdfHasSearchableText) }
+    var canCopyCurrentPage: Bool {
+        if reflowDocument != nil { return true }
+        guard let pdf, pdf.allowsCopying else { return false }
+        return !(pdf.page(at:currentUnit)?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
     var count: Int { pdf?.pageCount ?? reflowDocument?.chapters.count ?? comic?.manifest.pages.count ?? 0 }
     var currentUnit: Int { current.flatMap { reflowDocument?.chapterIndex(for: $0) ?? $0.unit } ?? 0 }
     var textNotice: String? {
@@ -242,7 +270,8 @@ final class DocumentReaderModel {
         guard value != pdfCrop else { return }
         cropState.settings = value; selection = ""
         // Redisplay, never navigate: cropping is not a reading event.
-        if let current { command = Command(locator: current) }
+        // The observable crop state invalidates the surface independently of
+        // navigation. A new command would restore an old locator and zoom.
     }
     @discardableResult func addBookmark() async -> Bool {
         guard !closed, active, canNavigate, !rendering, let current else { return false }
@@ -304,7 +333,7 @@ final class DocumentReaderModel {
         guard DocumentTextSearch.validQuery(query) else { error = "请输入 2–32 个字素簇"; return }
         guard reflowDocument != nil || pdf?.allowsCopying == true else { error = "此 PDF 不允许搜索或提取文本"; return }
         if reset || searchCursor == nil || searchQuery != query {
-            hits = []; searchWrapped = false; searchExhausted = false; searchQuery = query
+            hits = []; searchResultAnchor = nil; searchWrapped = false; searchExhausted = false; searchQuery = query
             var offset = 0
             if let current, let local = reflowDocument?.localOffset(for: current) { offset = local }
             if case .pdf(let index,_,let y) = current, let page = pdf?.page(at:index) {
@@ -313,7 +342,7 @@ final class DocumentReaderModel {
             let unit = fromBeginning ? 0 : currentUnit
             if fromBeginning { offset = 0 }
             searchHasPrefix = unit > 0 || offset > 0
-            searchCursor = DocumentTextSearch(unit:unit,offset:offset)
+            searchCursor = ReaderDocumentSearch(unit:unit,offset:offset)
         }
         if wrap {
             guard searchCanWrap else { return }
@@ -325,7 +354,7 @@ final class DocumentReaderModel {
             defer { if searchGeneration == request { searching = false } }
             do {
                 guard var cursor = searchCursor else { return }
-                var batch:[DocumentSearchHit] = []
+                var batch:[ReaderSearchHit] = []
                 repeat {
                     batch += try cursor.next(query:query,count:count,limit:200-batch.count,unitBudget:4) { i in
                         if let reflowDocument { return reflowDocument.chapters[i].text.replacingOccurrences(of: "\u{fffc}", with: " ") }
@@ -346,9 +375,24 @@ final class DocumentReaderModel {
         searchGeneration = UUID(); searchTask?.cancel(); searchTask = nil; searching = false
     }
 
-    func showHit(_ hit: DocumentSearchHit) {
-        if let reflowDocument { navigate(reflowDocument.locator(chapter:hit.unit,offset:hit.offset),preview:true,highlight:NSRange(location:hit.offset,length:hit.length)) }
-        else if let pdf { navigate(.pdf(page:hit.unit,pageCount:pdf.pageCount,y:0),preview:true,highlight:NSRange(location:hit.offset,length:hit.length)) }
+    func searchLocator(_ hit: ReaderSearchHit) -> DocumentLocator? {
+        if let reflowDocument { return reflowDocument.locator(chapter:hit.unit,offset:hit.offset) }
+        guard let pdf, let page = pdf.page(at:hit.unit) else { return nil }
+        let box = originalPDFBounds(page), rect = page.characterBounds(at:hit.offset)
+        var y: Double = 0
+        if !rect.isEmpty && !rect.isNull {
+            switch (page.rotation % 360 + 360) % 360 {
+            case 90: y = (rect.minX-box.minX)/box.width
+            case 180: y = (rect.minY-box.minY)/box.height
+            case 270: y = (box.maxX-rect.maxX)/box.width
+            default: y = (box.maxY-rect.maxY)/box.height
+            }
+        }
+        return .pdf(page:hit.unit,pageCount:pdf.pageCount,y:min(1,max(0,y)))
+    }
+    func showHit(_ hit: ReaderSearchHit) {
+        guard let locator = searchLocator(hit) else { return }
+        navigate(locator,preview:true,highlight:NSRange(location:hit.offset,length:hit.length))
     }
     func acceptRemote() {
         guard let remote else { return }
@@ -416,6 +460,7 @@ final class DocumentReaderModel {
         }
     }
     func close() {
+        textAvailabilityTask?.cancel(); textAvailabilityTask = nil
         setActive(false); closed = true; openGeneration = UUID(); openingTask?.cancel(); openingTask = nil; cancelSearch()
         selection = ""; needsPassword = false; pendingNavigation = nil; command = nil; pdf = nil; epub = nil; comic = nil; kindle = nil; reflowDocument = nil
     }

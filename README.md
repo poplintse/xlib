@@ -23,13 +23,13 @@ xlib/
 
 | 组件 | 状态 | 版本 |
 | --- | --- | --- |
-| Android | active | `0.13.1`；build 以源码为准 |
-| iOS | active | `0.13.0`；build 以源码为准 |
+| Android | active | `0.15.0`；[版本源](apps/android/version.properties) |
+| iOS | active | `0.15.0`；[版本源](apps/ios/XLibReader.xcodeproj/project.pbxproj) |
 | Backend | active | `0.10.0` |
 | macOS | planned | — |
 | API contract | active | TXT `v1` / 文档 `v2` |
 
-当前开发状态见 [CURRENT](docs/CURRENT.md)，0.14.1 是需求目标，不表示已发布。现有清单未匹配当前组件组合；0.10.0 是已发布的 SQLite 迁移基线。旧清单是历史发布记录，不作为当前能力需求。
+组件状态见 [CURRENT](docs/CURRENT.md)。现有发布清单未匹配当前组件组合，0.10.0 是已发布的 SQLite 迁移基线。Android 实现及 iOS 对齐验收分别见 [Android 实现基线](docs/product/clients/android.md) 和 [iOS 交互需求](docs/product/clients/ios-interaction-requirements.md)。
 
 ## 快速开始
 

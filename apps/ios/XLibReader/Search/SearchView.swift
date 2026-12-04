@@ -58,6 +58,11 @@ struct SearchView: View {
     @State private var wrapped = false
     @State private var searchTask: Task<Void, Never>?
     @State private var generation = UUID()
+    @State private var searchID = UUID()
+    @State private var selectedResult: SearchResult?
+    @State private var visibleResult: Int64?
+    @State private var keyboardVisible = false
+    @FocusState private var queryFocused: Bool
     private let service = SearchService()
     private var theme: AppTheme { settings.settings.theme }
 
@@ -70,23 +75,26 @@ struct SearchView: View {
                         .accessibilityLabel("返回阅读")
                     TextField("搜索当前书籍", text: $query)
                         .accessibilityIdentifier("search.query")
-                        .font(.system(size: 17)).foregroundStyle(theme.text).submitLabel(.search).onSubmit(runSearch)
-                        .padding(.horizontal, 16).frame(height: 52)
+                        .focused($queryFocused)
+                        .font(.system(size: 17)).foregroundStyle(theme.text).submitLabel(.search).onSubmit { runSearch() }
+                        .padding(.horizontal, 12).frame(height: 52).frame(minWidth: 70)
                         .xlGlassSurface(theme: theme, cornerRadius: 17, interactive: true)
-                    XLIconButton(theme: theme, size: 52, foreground: theme.accent, action: runSearch) {
-                        Image(systemName: "magnifyingglass")
-                    }.accessibilityLabel("开始搜索")
+                    SearchOriginActions(theme: theme, identifier: "search", current: { runSearch() }, beginning: { runSearch(fromBeginning: true) })
                 }
             }
-            Text(statusText).font(.system(size: 14)).foregroundStyle(theme.secondaryText).padding(.vertical, 10)
-                .accessibilityIdentifier("search.status")
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(results) { result in
-                        NavigationLink { ReaderView(book: temporaryBook(offset: result.offset), store: store, settings: settings, persistsProgress: false) } label: {
-                            HighlightedExcerpt(result: result, theme: theme)
+                    ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
+                        Button {
+                            if keyboardVisible { hideKeyboard() }
+                            else { selectedResult = result }
+                        } label: {
+                            SearchExcerptLabel(excerpt: result.excerpt, highlights: result.highlights, progress: Double(result.offset) / Double(max(1, book.fileSize)), theme: theme)
+                                .padding(16).background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
                                 .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }.buttonStyle(.plain).accessibilityIdentifier("search.result.\(result.offset)")
+                            .id(result.id)
+                            .onAppear { if index >= results.count - 5 { loadNearBottom() } }
                     }
                     if !searching && exhausted && results.isEmpty && !activeQuery.isEmpty {
                         Text("没有找到相关内容").font(.system(size: 15)).foregroundStyle(theme.secondaryText).padding(.top, 48)
@@ -108,13 +116,33 @@ struct SearchView: View {
                             }.accessibilityIdentifier("search.wrap")
                         }
                     }
-                }.padding(.bottom, 16)
+                }.scrollTargetLayout().padding(.top, 12).padding(.bottom, 16)
+            }
+            .scrollPosition(id: $visibleResult, anchor: .top)
+            .scrollDismissesKeyboard(.interactively)
+            .id(searchID)
+            .overlay { SearchKeyboardShield(visible: keyboardVisible, dismiss: hideKeyboard) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Text(statusText).font(.system(size: 13)).foregroundStyle(theme.secondaryText)
+                    .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity).padding(10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.vertical, 6).accessibilityIdentifier("search.status")
             }
         }
         .padding(.horizontal, 20).padding(.top, 16)
         .background(theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .preferredColorScheme(theme.colorScheme)
+        .background(XLInteractivePopGestureEnabler())
+        .navigationDestination(item: $selectedResult) { result in
+            ReaderView(book: temporaryBook(offset: result.offset), store: store, settings: settings, persistsProgress: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in queryFocused = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
         .onDisappear {
+            // Pushing a temporary reader must not discard an in-flight batch.
+            guard selectedResult == nil else { return }
             searchTask?.cancel()
             SearchPerformanceDiagnostics.cancel()
             generation = UUID()
@@ -124,15 +152,26 @@ struct SearchView: View {
     }
 
     private var statusText: String {
-        if searching { return "正在搜索..." }
-        if !activeQuery.isEmpty {
-            let state = exhausted ? (wrapped || originalOffset == 0 ? "搜索结束" : "已到书末") : "可继续加载"
-            return "已加载 \(results.count) 条结果 · \(state)"
-        }
-        return "输入关键词后，从当前阅读位置开始向后搜索"
+        let text: String
+        if searching { text = results.isEmpty ? "正在搜索…" : "已找到\(results.count)条，正在续载" }
+        else if activeQuery.isEmpty { text = "选择当前位置或书首起搜" }
+        else if exhausted { text = "已经到底，找到\(results.count)条结果" }
+        else { text = "已找到\(results.count)条记录，下滑继续" }
+        return String(text.prefix(15))
     }
 
-    private func runSearch() {
+    private func hideKeyboard() {
+        queryFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func loadNearBottom() {
+        guard selectedResult == nil, !activeQuery.isEmpty, !exhausted, errorMessage == nil else { return }
+        loadBatch()
+    }
+
+    private func runSearch(fromBeginning: Bool = false) {
+        hideKeyboard()
         searchTask?.cancel()
         generation = UUID()
         searching = false
@@ -141,7 +180,8 @@ struct SearchView: View {
         activeQuery = value
         SearchPerformanceDiagnostics.begin()
         results = []
-        originalOffset = min(book.fileSize, max(0, book.offset))
+        visibleResult = nil; searchID = UUID()
+        originalOffset = fromBeginning ? 0 : min(book.fileSize, max(0, book.offset))
         nextOffset = originalOffset
         rangeEnd = book.fileSize
         wrapped = false
@@ -183,22 +223,4 @@ struct SearchView: View {
     }
 
     private func temporaryBook(offset: Int64) -> Book { var copy = book; copy.offset = offset; return copy }
-}
-
-private struct HighlightedExcerpt: View {
-    let result: SearchResult
-    let theme: AppTheme
-    var body: some View {
-        Text(attributed).font(.system(size: 17)).foregroundStyle(theme.text).lineSpacing(4).lineLimit(4)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(theme == .dark ? 0.2 : 0.05), radius: 2, y: 1)
-    }
-    private var attributed: AttributedString {
-        let value = NSMutableAttributedString(string: result.excerpt)
-        let lower = min(value.length, max(0, result.highlight.lowerBound))
-        let upper = min(value.length, max(lower, result.highlight.upperBound))
-        value.addAttribute(.backgroundColor, value: UIColor(theme == .dark ? Color.rgb(126, 92, 0) : Color.rgb(255, 224, 130)), range: NSRange(location: lower, length: upper - lower))
-        return AttributedString(value)
-    }
 }

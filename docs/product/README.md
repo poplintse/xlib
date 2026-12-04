@@ -2,15 +2,15 @@
 
 ## Product Overview
 
-XLib 帮助用户管理本地书籍与文档、离线阅读和恢复阅读位置。当前已实现 TXT 阅读及可选的跨设备进度同步；Android/iOS 已按先 PDF 后 EPUB 的顺序实现支持子集内的多格式导入、阅读、搜索、书签、复制与类型化进度同步，真机性能及最终版本验收仍在推进，见 [0.13.0 计划](plans/0.13.0.md)。正文、书名和本地路径不上传。当前有 Android、iOS 和 Backend；macOS 已规划但无构建目标，Web、Windows 尚未立项。
+XLib 帮助用户管理本地书籍与文档、离线阅读和恢复阅读位置。Android/iOS 已支持 TXT、PDF、EPUB、CBZ/CBR 和无 DRM Kindle 的适用子集，提供离线阅读、本地书签和可选进度同步。格式边界与验收状态见 [能力矩阵](matrix/capability-matrix.md)。正文、书名和本地路径不上传。当前有 Android、iOS 和 Backend；macOS 已规划但无构建目标，Web、Windows 尚未立项。
 
 已确认先 PDF 后 EPUB，密码 PDF 提示输入；PDF/EPUB 的搜索、书签、复制与阅读进度同步均纳入 0.13.0。格式定位、受限文本、密码流程、验收及其余待决项见 [PDF / EPUB 阅读需求](multi-format-reading.md)。这些范围来自明确产品决定，不由某客户端实现自动传播。
 
 PDF/EPUB 及本轮既有交互需求归入 [0.13.0 开发目标](plans/0.13.0.md)，其中记录该版本原开发/升级规则；当前源码版本和清单状态以 [CURRENT](../CURRENT.md)及版本源为准。未决细化项在计划内跟踪，不自动视为已确认范围。
 
-当前双端已完成和需补齐的工作见 [0.13 功能完成清单](plans/0.13.0-client-completion-review.md)，区分实际业务缺口、验收缺口与未承诺增强。
+当前 Android 0.15.0 功能、界面与验证见 [Android 实现基线](clients/android.md)，iOS 对齐要求见 [交互需求与验收](clients/ios-interaction-requirements.md)，本轮实现与验证见[对齐记录](plans/0.15.0-ios-interaction-alignment.md)。0.13 阶段的差异及补齐记录保留在 [历史完成清单](plans/0.13.0-client-completion-review.md)。
 
-当前需求目标为 [0.14.1 电子书格式扩展](plans/0.14.1.md)：第一批 CBZ/CBR，第二批无 DRM 的 MOBI/AZW/AZW3。新增 [CAP-COMIC-READING](capabilities/comic-reading.md) 和 [CAP-KINDLE-READING](capabilities/kindle-reading.md)；双端正式链路、公共核心/契约、Backend/PG004/005 与非真机回归已有实现和证据。四漫画原包及六 Kindle 原包均完成真实 Android↔iOS 五阶段接续，见 [Kindle 实施记录](plans/0.14.1-kindle-implementation.md)及[联合记录](plans/0.14.1-kindle-cross-client-validation.md)。2026-10-29 iOS/公共部分功能、固定真机样本/压力和工程门槛已[交付](plans/0.14.1-ios-delivery.md)；完整跨硬件/进程族预算、复杂环境、Android物理设备及整版发布出口不代签，不替代0.13独立收口或表示已发布。用户要求每批双端并行，全部界面/操作遵循本端TXT阅读器，所有公共新增/修改由iOS agent负责；详见 [Decision 0019](decisions/0019-parallel-clients-txt-ui-baseline.md)。
+[0.14.1 电子书格式扩展](plans/0.14.1.md) 分两批交付，先 CBZ/CBR，再无 DRM 的 MOBI/AZW/AZW3。新增 [CAP-COMIC-READING](capabilities/comic-reading.md) 和 [CAP-KINDLE-READING](capabilities/kindle-reading.md)；双端正式链路、公共核心/契约、Backend/PG004/005 与非真机回归已有实现和证据。四漫画原包及六 Kindle 原包均完成真实 Android↔iOS 五阶段接续，见 [Kindle 实施记录](plans/0.14.1-kindle-implementation.md)及[联合记录](plans/0.14.1-kindle-cross-client-validation.md)。2026-10-29 iOS/公共部分功能、固定真机样本/压力和工程门槛已[交付](plans/0.14.1-ios-delivery.md)；完整跨硬件/进程族预算、复杂环境、Android物理设备及整版发布出口不代签，不替代0.13独立收口或表示已发布。用户要求每批双端并行，全部界面/操作遵循本端TXT阅读器，所有公共新增/修改由iOS agent负责；详见 [Decision 0019](decisions/0019-parallel-clients-txt-ui-baseline.md)。
 
 ## Development Model
 

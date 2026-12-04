@@ -65,7 +65,7 @@ final class BookSearchController {
     }
     private static final int SEARCH_READ_BYTES = 64 * 1024;
     private static final int SEARCH_RESULT_LIMIT = 200;
-    private static final int SEARCH_CONTEXT_CHARS = 45;
+    private static final int SEARCH_CONTEXT_BYTES = SearchSnippet.CONTEXT_CHARS * 4;
     private static final int SEARCH_SNIPPET_MAX_READ_BYTES = 64 * 1024;
     private static SearchBatch searchBookBatch(SearchSession session, long startOffset,
                                                long endOffset) throws IOException {
@@ -86,7 +86,7 @@ final class BookSearchController {
                                             Charset charset, Pattern pattern, long previousEnd,
                                             long matchOffset, long matchEnd, long boundary)
             throws IOException {
-        long desiredStart = Math.max(0L, matchOffset - SEARCH_CONTEXT_CHARS * 4L);
+        long desiredStart = Math.max(0L, matchOffset - SEARCH_CONTEXT_BYTES);
         long contextStart = ReaderSegmentSource.findReadableOffset(file, desiredStart, encoding);
         long prefixBytes = Math.max(0L, matchOffset - contextStart);
         if (prefixBytes > SEARCH_SNIPPET_MAX_READ_BYTES / 2L) {
@@ -95,14 +95,14 @@ final class BookSearchController {
         }
         int readLength = (int) Math.min(SEARCH_SNIPPET_MAX_READ_BYTES,
                 Math.max(2048L, prefixBytes
-                        + (matchEnd - matchOffset) + SEARCH_CONTEXT_CHARS * 4L));
+                        + (matchEnd - matchOffset) + SEARCH_CONTEXT_BYTES));
         CacheSegment context = ReaderSegmentSource.read(file, contextStart, readLength, charset);
         ByteOffsetMap map = context.offsetMap;
         SearchSnippet snippet = SearchSnippet.around(context.text, pattern,
                 map.charIndexForByteOffset(matchOffset - context.offset),
                 map.charIndexForByteOffset(matchEnd - context.offset),
                 map.charIndexForByteOffset(previousEnd - context.offset),
-                map.charIndexForByteOffset(boundary - context.offset), SEARCH_CONTEXT_CHARS);
+                map.charIndexForByteOffset(boundary - context.offset));
         results.add(new SearchResult(matchOffset, snippet.text, snippet.firstMatch));
         return Math.max(matchEnd, context.offset + map.byteOffsetForCharIndex(snippet.matchedThrough));
     }
@@ -142,6 +142,7 @@ final class BookSearchController {
         final long returnUpdatedAt;
         final List<SearchResult> results = new ArrayList<>();
         long nextOffset;
+        int resultScrollY;
         boolean loading;
         boolean wrappedToStart;
         boolean needsWrapConfirmation;

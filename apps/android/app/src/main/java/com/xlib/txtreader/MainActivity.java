@@ -29,15 +29,16 @@ import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
 import android.util.TypedValue;
 import android.util.Log;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -141,7 +142,6 @@ public class MainActivity extends Activity {
     private boolean readerMenusOpen;
     private boolean seekTracking;
     private boolean searchOpen;
-    private boolean searchFromBeginning;
     private boolean settingsOpen;
     private boolean settingsOpenedFromLibrary;
     private int currentSettingsTab = SETTINGS_GENERAL;
@@ -1003,7 +1003,7 @@ public class MainActivity extends Activity {
                     String author = authorInput.getText().toString().trim();
                     library.edit(book, title, author.equals(originalTxtFileName(book)) ? "" : author);
                     saveBooks();
-                    hideKeyboard(titleInput);
+                    UiKit.hideKeyboard(titleInput);
                     dialog.dismiss();
                     mainHandler.postDelayed(this::showLibrary, 200L);
                 });
@@ -1028,13 +1028,6 @@ public class MainActivity extends Activity {
 
     private void styleDialogInput(EditText input, int text, int muted, int variant) {
         UiKit.styleInput(this, input, text == UiKit.DARK_TEXT);
-    }
-
-    private void hideKeyboard(View view) {
-        InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (manager != null) {
-            manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
-        }
     }
 
     private void showDeleteBookDialog(Book book) {
@@ -1570,7 +1563,6 @@ public class MainActivity extends Activity {
         searchOpen = true;
         temporarySearchReading = false;
         searchSession = null;
-        searchFromBeginning = false;
         showSearchPage();
     }
 
@@ -3107,11 +3099,65 @@ public class MainActivity extends Activity {
         saveBooks();
     }
 
+    private boolean isSearchKeyboardVisible(View view) {
+        WindowInsets insets = view.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return insets != null && insets.isVisible(WindowInsets.Type.ime());
+        }
+        if (insets != null && insets.getSystemWindowInsetBottom() > insets.getStableInsetBottom()) {
+            return true;
+        }
+        View decor = view.getRootView();
+        Rect visible = new Rect();
+        decor.getWindowVisibleDisplayFrame(visible);
+        int[] location = new int[2];
+        decor.getLocationOnScreen(location);
+        return location[1] + decor.getHeight() - visible.bottom > dp(80);
+    }
+
+    private void dismissSearchKeyboard(View view) {
+        UiKit.hideKeyboard(view);
+        View focused = getCurrentFocus();
+        if (focused instanceof EditText) focused.clearFocus();
+    }
+
+    private ScrollView makeSearchResultsScroll() {
+        return new ScrollView(this) {
+            private final GestureDetector keyboardTaps = new GestureDetector(MainActivity.this,
+                    new GestureDetector.SimpleOnGestureListener() {
+                        @Override public boolean onSingleTapUp(MotionEvent event) { return true; }
+                    });
+            private boolean startedWithKeyboard;
+
+            {
+                keyboardTaps.setOnDoubleTapListener(null);
+            }
+
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    startedWithKeyboard = isSearchKeyboardVisible(this);
+                }
+                if (startedWithKeyboard && keyboardTaps.onTouchEvent(event)) {
+                    // Cancel the row's press before this tap dismisses the keyboard.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    dismissSearchKeyboard(this);
+                    return true;
+                }
+                return super.dispatchTouchEvent(event) || startedWithKeyboard;
+            }
+        };
+    }
+
     private void showSearchPage() {
         disableAutoPage();
         applyKeepScreenOn(false);
         if (currentBook == null) return;
         Book book = currentBook;
+        SearchSession restoredSession = searchSession;
+        int restoredScrollY = restoredSession == null ? 0 : restoredSession.resultScrollY;
         int theme = appTheme();
         applyWindowColors(theme);
 
@@ -3126,6 +3172,7 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setFocusableInTouchMode(true);
         root.setBackgroundColor(bg);
         int horizontalPadding = dp(20);
         int topPadding = dp(16);
@@ -3160,7 +3207,7 @@ public class MainActivity extends Activity {
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         input.setTextColor(fg);
         input.setHintTextColor(muted);
-        input.setHint("搜索当前书籍");
+        input.setHint("搜索本书");
         input.setBackground(UiKit.roundedStroke(this, surface,
                 UiKit.withAlpha(muted, 80), 17, 1));
         input.setPadding(dp(16), 0, dp(16), 0);
@@ -3174,130 +3221,115 @@ public class MainActivity extends Activity {
         inputLp.leftMargin = dp(10);
         top.addView(input, inputLp);
 
-        ImageButton submit = makeIconButton();
-        submit.setImageResource(R.drawable.ic_search);
-        UiKit.styleIconButton(this, submit,
-                dark ? UiKit.DARK_BACKGROUND : Color.WHITE, accent, 16);
-        submit.setContentDescription("开始搜索");
-        LinearLayout.LayoutParams submitLp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        submitLp.leftMargin = dp(10);
-        top.addView(submit, submitLp);
         root.addView(top);
 
-        LinearLayout scope = new LinearLayout(this);
-        scope.setPadding(dp(3), dp(3), dp(3), dp(3));
-        scope.setBackground(UiKit.rounded(this, surfaceVariant, 16));
-        LinearLayout.LayoutParams scopeLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scopeLp.topMargin = dp(12);
-        root.addView(scope, scopeLp);
-
         TextView status = new TextView(this);
-        status.setText(searchScopeHint());
+        status.setVisibility(View.GONE);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        status.setTextColor(muted);
-        status.setPadding(0, dp(10), 0, dp(8));
-        root.addView(status);
+        status.setTextColor(fg);
+        status.setSingleLine(true);
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(dp(14), dp(6), dp(14), dp(6));
+        status.setBackground(UiKit.rounded(this, UiKit.withAlpha(surfaceVariant, 220), 16));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         LinearLayout results = new LinearLayout(this);
         results.setOrientation(LinearLayout.VERTICAL);
-        Button continueFromStart = makeButton("从开头继续搜索");
+        Button continueFromStart = makeButton(getString(R.string.search_wrap_action));
         UiKit.styleButton(this, continueFromStart, accentContainer, accent, 16);
         continueFromStart.setVisibility(View.GONE);
         continueFromStart.setOnClickListener(v -> continueSearchFromBeginning(
                 results, status, continueFromStart));
-        root.addView(continueFromStart, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
-        ScrollView resultScroll = new ScrollView(this);
-        resultScroll.addView(results);
-        root.addView(resultScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        Button[] scopeButtons = {makeButton("从当前页面往后"), makeButton("从头开始")};
-        Runnable renderScope = () -> {
-            for (int i = 0; i < scopeButtons.length; i++) {
-                boolean selected = searchFromBeginning == (i == 1);
-                Button button = scopeButtons[i];
-                button.setContentDescription(button.getText() + (selected ? "，已选择" : "，未选择"));
-                UiKit.styleButton(this, button, selected ? accentContainer : Color.TRANSPARENT,
-                        selected ? accent : fg, 14);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.addView(results, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-2, dp(48));
+        footer.gravity = Gravity.CENTER_HORIZONTAL;
+        list.addView(continueFromStart, footer);
+        ScrollView resultScroll = makeSearchResultsScroll();
+        resultScroll.setClipToPadding(false);
+        resultScroll.addView(list);
+
+        FrameLayout resultsArea = new FrameLayout(this);
+        LinearLayout.LayoutParams resultsAreaSize = new LinearLayout.LayoutParams(-1, 0, 1);
+        resultsAreaSize.topMargin = dp(10);
+        root.addView(resultsArea, resultsAreaSize);
+        resultsArea.addView(resultScroll, new FrameLayout.LayoutParams(-1, -1));
+        resultsArea.addView(status, new FrameLayout.LayoutParams(-2, -2,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        status.addOnLayoutChangeListener((view, left, topEdge, right, bottom, oldLeft, oldTop,
+                                          oldRight, oldBottom) -> {
+            // Let the last row or action scroll above the summary.
+            int clearance = bottom - topEdge + dp(8);
+            if (resultScroll.getPaddingBottom() != clearance) {
+                resultScroll.setPadding(0, 0, 0, clearance);
             }
-        };
-        for (int i = 0; i < scopeButtons.length; i++) {
-            boolean fromBeginning = i == 1;
-            Button button = scopeButtons[i];
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            scope.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
-            button.setOnClickListener(v -> {
-                if (searchFromBeginning == fromBeginning) return;
-                searchFromBeginning = fromBeginning;
-                searches.cancel();
-                searchSession = null;
-                results.removeAllViews();
-                continueFromStart.setVisibility(View.GONE);
-                resultScroll.scrollTo(0, 0);
-                status.setText(searchScopeHint());
-                renderScope.run();
-            });
-        }
-        renderScope.run();
+        });
 
-        View.OnClickListener runSearch = v -> startBookSearch(
-                input.getText().toString(), results, status, continueFromStart, book);
-        submit.setOnClickListener(runSearch);
+        UiKit.SearchAction runSearch = fromBeginning -> {
+            startBookSearch(input, results, status, continueFromStart, book, fromBeginning);
+            resultScroll.scrollTo(0, 0);
+        };
+        UiKit.addSearchActions(top, dark, runSearch);
         input.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                runSearch.onClick(v);
+                runSearch.start(false);
                 return true;
             }
             return false;
         });
         setContentView(root);
         root.requestApplyInsets();
-        resultScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            View content = resultScroll.getChildAt(0);
-            if (content == null) return;
-            int remaining = content.getBottom() - (resultScroll.getScrollY() + resultScroll.getHeight());
+        resultScroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            if (!searchOpen || searchSession == null || !view.isAttachedToWindow()) return;
+            searchSession.resultScrollY = y;
+            int viewportBottom = y + resultScroll.getHeight()
+                    - resultScroll.getPaddingBottom();
+            int remaining = list.getBottom() - viewportBottom;
             if (remaining <= dp(24)) {
                 loadNextSearchBatch(results, status, continueFromStart);
             }
         });
         renderSearchSession(results, status, continueFromStart, true);
+        if (restoredScrollY > 0) {
+            resultScroll.getViewTreeObserver().addOnPreDrawListener(
+                    new ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            resultScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                            if (searchOpen && restoredSession == searchSession
+                                    && resultScroll.isAttachedToWindow()) {
+                                resultScroll.scrollTo(0, restoredScrollY);
+                            }
+                            return true;
+                        }
+                    });
+        }
     }
 
-    private void startBookSearch(String query, LinearLayout results, TextView status,
-                                 Button continueFromStart, Book book) {
+    private void startBookSearch(EditText input, LinearLayout results, TextView status,
+                                 Button continueFromStart, Book book, boolean fromBeginning) {
         searches.cancel();
         searchSession = null;
-        String keyword = SearchTextRules.normalize(query);
-        if (keyword.isEmpty()) {
-            status.setText("请输入至少 2 个字符");
-            results.removeAllViews();
-            continueFromStart.setVisibility(View.GONE);
-            return;
-        }
-        if (SearchTextRules.characterCount(keyword) < 2) {
-            status.setText("关键词至少需要 2 个字符");
-            results.removeAllViews();
-            continueFromStart.setVisibility(View.GONE);
-            return;
-        }
-        if (SearchTextRules.characterCount(keyword) > 32) {
-            status.setText(R.string.search_keyword_too_long);
-            results.removeAllViews();
-            continueFromStart.setVisibility(View.GONE);
-            return;
-        }
-        long startOffset = ReaderTextSearch.startOffset(searchFromBeginning,
-                book.offset, book.fileSize);
-        searchSession = new SearchSession(book, keyword, startOffset, book.fileSize);
         results.removeAllViews();
+        continueFromStart.setVisibility(View.GONE);
+        status.setVisibility(View.VISIBLE);
+        String keyword = SearchTextRules.normalize(input.getText().toString());
+        int count = SearchTextRules.characterCount(keyword);
+        if (count < 2) {
+            status.setText("关键词至少需要 2 个字符");
+            return;
+        }
+        if (count > 32) {
+            status.setText(R.string.search_keyword_too_long);
+            return;
+        }
+        long startOffset = ReaderTextSearch.startOffset(fromBeginning,
+                book.offset, book.fileSize);
+        dismissSearchKeyboard(input);
+        searchSession = new SearchSession(book, keyword, startOffset, book.fileSize);
         loadNextSearchBatch(results, status, continueFromStart);
-    }
-
-    private String searchScopeHint() {
-        return searchFromBeginning ? "输入关键词后，从书籍开头开始搜索"
-                : "输入关键词后，从当前页面开始向后搜索";
     }
 
     private void continueSearchFromBeginning(LinearLayout results, TextView status,
@@ -3316,7 +3348,7 @@ public class MainActivity extends Activity {
         searches.load(session, (completed, batch, error) -> {
             if (!searchOpen || searchSession != completed || currentBook != completed.book) return;
             if (error != null) {
-                status.setText(getString(R.string.search_failed, error.getMessage()));
+                status.setText(R.string.search_failed);
                 return;
             }
             for (SearchResult result : batch.results) results.addView(makeSearchResultRow(result, completed));
@@ -3336,18 +3368,20 @@ public class MainActivity extends Activity {
                 results.addView(makeSearchResultRow(result, session));
             }
         }
+        status.setVisibility(View.VISIBLE);
+        continueFromStart.setVisibility(session.needsWrapConfirmation ? View.VISIBLE : View.GONE);
         if (session.loading) {
-            status.setText("正在搜索...");
-        } else if (session.needsWrapConfirmation) {
-            status.setText(getString(R.string.search_wrap_prompt, session.results.size()));
-            continueFromStart.setVisibility(View.VISIBLE);
-        } else if (session.complete) {
-            status.setText(getString(R.string.search_complete, session.results.size()));
-        } else if (session.results.isEmpty()) {
-            status.setText("继续下滑可搜索下一批结果");
-        } else {
-            status.setText(getString(R.string.search_loaded, session.results.size()));
+            status.setText(R.string.search_loading);
+            return;
         }
+        boolean reachedEnd = session.needsWrapConfirmation || session.complete;
+        int count = session.results.size();
+        String summary = getString(reachedEnd ? R.string.search_complete : R.string.search_loaded, count);
+        if (summary.length() > 15) {
+            summary = getString(reachedEnd ? R.string.search_complete_short
+                    : R.string.search_loaded_short, count);
+        }
+        status.setText(summary);
     }
 
     private View makeSearchResultRow(SearchResult result, SearchSession session) {
@@ -3365,7 +3399,10 @@ public class MainActivity extends Activity {
         row.setBackground(UiKit.interactive(this, surface, 18, UiKit.withAlpha(accent, 26)));
         row.setClipToOutline(true);
         row.setOnClickListener(v -> {
-            hideKeyboard(v);
+            if (isSearchKeyboardVisible(v)) {
+                dismissSearchKeyboard(v);
+                return;
+            }
             openSearchResult(session.book, result.offset);
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

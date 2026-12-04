@@ -118,7 +118,8 @@ public class ApplicationControllersTest {
         assertFalse(session.complete);
         BookSearchController.SearchResult first = session.results.get(0);
         assertEquals(prefix.length(), first.offset);
-        assertTrue(first.snippet.substring(first.firstMatch).startsWith("目标与目标"));
+        assertEquals(20, first.firstMatch);
+        assertEquals("x".repeat(20) + "目标与目标" + "x".repeat(17), first.snippet);
 
         search.load(session, (s, b, error) -> assertNull(error));
         assertEquals(201, session.results.size());

@@ -5,6 +5,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -13,7 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
@@ -125,14 +126,29 @@ public class ModernUiDeviceTest {
         ScrollView results = findView(root, ScrollView.class);
         assertNotNull(input);
         assertNotNull(results);
-        instrument.runOnMainSync(() -> input.setText("12"));
-        click("开始搜索");
-        ViewGroup rows = (ViewGroup) results.getChildAt(0);
-        long deadline = SystemClock.uptimeMillis() + 10000;
-        while (rows.getChildCount() == 0 && SystemClock.uptimeMillis() < deadline) {
-            instrument.waitForIdleSync();
-            Thread.sleep(40);
-        }
+        ViewGroup rows = searchRows(results);
+        instrument.runOnMainSync(() -> {
+            ViewGroup inputRow = (ViewGroup) input.getParent();
+            int index = inputRow.indexOfChild(input);
+            assertEquals(2, inputRow.getChildCount() - index - 1);
+            View current = inputRow.getChildAt(index + 1);
+            View start = inputRow.getChildAt(index + 2);
+            assertTrue(current instanceof ImageButton);
+            assertTrue(start instanceof ImageButton);
+            assertEquals("从当前页面开始搜索", current.getContentDescription());
+            assertEquals("从头开始搜索", start.getContentDescription());
+            assertTrue(current.getLeft() >= input.getRight());
+            assertTrue(start.getLeft() >= current.getRight());
+            book.offset = 60;
+            input.setText("12");
+        });
+        click("从当前页面开始搜索");
+        awaitSearchRows(rows, 1);
+        instrument.runOnMainSync(() -> assertTrue(
+                ((TextView) rows.getChildAt(0)).getText().toString().startsWith("80.00%  ")));
+
+        click("从头开始搜索");
+        awaitSearchRows(rows, 2);
         instrument.runOnMainSync(() -> {
             assertEquals(2, rows.getChildCount());
             Spanned first = (Spanned) ((TextView) rows.getChildAt(0)).getText();
@@ -152,6 +168,159 @@ public class ModernUiDeviceTest {
         });
     }
 
+    private void awaitSearchRows(ViewGroup rows, int expected) throws InterruptedException {
+        int[] count = {0};
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        do {
+            instrument.runOnMainSync(() ->
+                    count[0] = rows.isLayoutRequested() ? -1 : rows.getChildCount());
+            if (count[0] == expected) return;
+            Thread.sleep(40);
+        } while (SystemClock.uptimeMillis() < deadline);
+        assertEquals(expected, count[0]);
+    }
+
+    @Test public void txtSearchKeepsTheWrapActionAtTheListEndAndFloatsTheCount() throws Exception {
+        String passage = "界面检查 " + "x".repeat(60) + "\n";
+        launch(passage.repeat(225));
+        invoke("openBook", new Class<?>[]{Book.class}, book);
+        invoke("openSearchPage", new Class<?>[]{});
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        EditText input = findView(root, EditText.class);
+        ScrollView scroll = findView(root, ScrollView.class);
+        assertNotNull(input);
+        assertNotNull(scroll);
+        ViewGroup list = (ViewGroup) scroll.getChildAt(0);
+        ViewGroup rows = searchRows(scroll);
+        View footer = list.getChildAt(list.getChildCount() - 1);
+        TextView summary = (TextView) ((ViewGroup) scroll.getParent()).getChildAt(1);
+        instrument.runOnMainSync(() -> {
+            book.offset = 10L * passage.getBytes(StandardCharsets.UTF_8).length;
+            input.setText("界面检查");
+            assertEquals(View.GONE, summary.getVisibility());
+        });
+
+        click("从当前页面开始搜索");
+        awaitSearchRows(rows, 200);
+        instrument.runOnMainSync(() -> {
+            assertEquals("已找到200条记录，下滑继续", summary.getText().toString());
+            assertEquals(scroll.getBottom(), summary.getBottom());
+            assertEquals(View.GONE, footer.getVisibility());
+            scroll.scrollTo(0, list.getHeight());
+        });
+
+        awaitSearchRows(rows, 215);
+        instrument.runOnMainSync(() -> {
+            assertEquals("已经到底，找到215条结果", summary.getText().toString());
+            assertFalse("The remaining results should precede the footer",
+                    footer.getGlobalVisibleRect(new Rect()));
+            scroll.scrollTo(0, list.getHeight());
+        });
+        instrument.runOnMainSync(() -> {
+            Rect actionBounds = new Rect();
+            Rect statusBounds = new Rect();
+            assertTrue(footer.getGlobalVisibleRect(actionBounds));
+            assertTrue(summary.getGlobalVisibleRect(statusBounds));
+            assertTrue("The floating panel should leave the action fully visible",
+                    actionBounds.bottom <= statusBounds.top);
+        });
+
+        click("从开头继续搜索");
+        awaitSearchRows(rows, 225);
+        instrument.runOnMainSync(() -> {
+            assertEquals(View.GONE, footer.getVisibility());
+            assertEquals("已经到底，找到225条结果", summary.getText().toString());
+            TextView firstWrapped = (TextView) rows.getChildAt(215);
+            assertTrue(firstWrapped.getText().toString().startsWith("0.00%  "));
+        });
+    }
+
+    private static ViewGroup searchRows(ScrollView scroll) {
+        return (ViewGroup) ((ViewGroup) scroll.getChildAt(0)).getChildAt(0);
+    }
+
+    @Test public void txtSearchRestoresTheScrolledResultAfterTurningPagesAndGoingBack() throws Exception {
+        String passage = "界面检查 " + "x".repeat(75) + "\n";
+        launch(passage.repeat(80));
+        instrument.runOnMainSync(() -> book.pageMode = true);
+        invoke("openBook", new Class<?>[]{Book.class}, book);
+        invoke("openSearchPage", new Class<?>[]{});
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        EditText input = findView(root, EditText.class);
+        ScrollView scroll = findView(root, ScrollView.class);
+        assertNotNull(input);
+        assertNotNull(scroll);
+        instrument.runOnMainSync(() -> input.setText("界面检查"));
+        click("从头开始搜索");
+        ViewGroup rows = searchRows(scroll);
+        awaitSearchRows(rows, 80);
+        TextView selected = (TextView) rows.getChildAt(35);
+        int[] previousScrollY = new int[1];
+        int[] previousLocation = new int[2];
+        instrument.runOnMainSync(() -> {
+            scroll.scrollTo(0, selected.getTop() - UiKit.dp(context, 24));
+            previousScrollY[0] = scroll.getScrollY();
+            selected.getLocationOnScreen(previousLocation);
+        });
+        assertTrue(previousScrollY[0] > 0);
+        String selectedLabel = selected.getText().toString();
+        tapView(selected);
+        assertFalse(scroll.isAttachedToWindow());
+
+        java.lang.reflect.Field field = MainActivity.class.getDeclaredField("readerPageWindow");
+        field.setAccessible(true);
+        ReaderPageWindow readerPages = (ReaderPageWindow) field.get(activity);
+        boolean[] ready = {false};
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        while (!ready[0] && SystemClock.uptimeMillis() < deadline) {
+            instrument.runOnMainSync(() ->
+                    ready[0] = readerPages.pagesBefore() > 0 && readerPages.pagesAfter() > 0);
+            if (!ready[0]) Thread.sleep(40);
+        }
+        assertTrue("The preview should be ready to turn pages", ready[0]);
+        long selectedPage = book.offset;
+        invoke("performPageForward", new Class<?>[]{});
+        assertTrue(book.offset > selectedPage);
+        invoke("performPageBackward", new Class<?>[]{});
+        assertEquals(selectedPage, book.offset);
+        swipeBackFromReaderEdge(readerView("readerScroll"));
+
+        ScrollView restored = findView(root, ScrollView.class);
+        assertNotNull(restored);
+        assertNotSame(scroll, restored);
+        ViewGroup restoredRows = searchRows(restored);
+        awaitSearchRows(restoredRows, 80);
+        instrument.runOnMainSync(() -> {
+            TextView sameResult = (TextView) restoredRows.getChildAt(35);
+            assertEquals(selectedLabel, sameResult.getText().toString());
+            assertEquals(previousScrollY[0], restored.getScrollY());
+            int[] location = new int[2];
+            sameResult.getLocationOnScreen(location);
+            assertEquals(previousLocation[1], location[1]);
+            restored.scrollBy(0, UiKit.dp(context, 100));
+            assertTrue(restored.getScrollY() > previousScrollY[0]);
+        });
+        click("从头开始搜索");
+        awaitSearchRows(restoredRows, 80);
+        instrument.runOnMainSync(() -> assertEquals(0, restored.getScrollY()));
+    }
+
+    private void swipeBackFromReaderEdge(View reader) throws InterruptedException {
+        int[] origin = new int[2];
+        instrument.runOnMainSync(() -> reader.getLocationOnScreen(origin));
+        float x = origin[0] + UiKit.dp(context, 3);
+        float y = origin[1] + reader.getHeight() * .45f;
+        float distance = reader.getWidth() * .55f;
+        long down = SystemClock.uptimeMillis();
+        pointer(down, android.view.MotionEvent.ACTION_DOWN, x, y);
+        for (int step = 1; step <= 12; step++) {
+            Thread.sleep(16);
+            pointer(down, android.view.MotionEvent.ACTION_MOVE, x + distance * step / 12, y);
+        }
+        pointer(down, android.view.MotionEvent.ACTION_UP, x + distance, y);
+        instrument.waitForIdleSync();
+    }
+
     @Test public void txtSearchResultsResizeWhenTheSystemKeyboardIsDismissed() throws Exception {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30);
         launch();
@@ -163,16 +332,25 @@ public class ModernUiDeviceTest {
         assertNotNull(input);
         assertNotNull(results);
         int fullHeight = awaitSearchViewport(results, false, false);
-        instrument.runOnMainSync(() -> {
-            input.requestFocus();
-            input.setText("界面检查");
-            activity.getSystemService(InputMethodManager.class).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-        });
+        tapView(input);
+        instrument.runOnMainSync(() -> input.setText("界面检查"));
         awaitSearchViewport(results, true, false);
-        click("开始搜索");
-        int keyboardHeight = awaitSearchViewport(results, true, true);
-        assertTrue("Results should fit above the keyboard", keyboardHeight < fullHeight);
+        click("从当前页面开始搜索");
+        assertEquals(fullHeight, awaitSearchViewport(results, false, true));
 
+        tapView(input);
+        assertTrue("Results should fit above the keyboard",
+                awaitSearchViewport(results, true, true) < fullHeight);
+        click("从头开始搜索");
+        assertEquals(fullHeight, awaitSearchViewport(results, false, true));
+
+        tapView(input);
+        awaitSearchViewport(results, true, true);
+        instrument.runOnMainSync(() -> input.onEditorAction(EditorInfo.IME_ACTION_SEARCH));
+        assertEquals(fullHeight, awaitSearchViewport(results, false, true));
+
+        tapView(input);
+        awaitSearchViewport(results, true, true);
         instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
         int restoredHeight = awaitSearchViewport(results, false, true);
         assertEquals("The same results should fill the available space again", fullHeight, restoredHeight);
@@ -180,10 +358,10 @@ public class ModernUiDeviceTest {
         assertTrue(results.isAttachedToWindow());
     }
 
-    @Test public void txtReaderRestoresFullHeightAfterOpeningAResultWithKeyboardVisible()
+    @Test public void txtResultListTapsDismissKeyboardBeforeOpeningAResult()
             throws Exception {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 30);
-        launch();
+        launch("界面检查 " + "x".repeat(85) + " 界面检查");
         invoke("openBook", new Class<?>[]{Book.class}, book);
         invoke("showReaderMenusImmediately", new Class<?>[]{});
         View initialViewport = readerView("readerRoot");
@@ -196,26 +374,34 @@ public class ModernUiDeviceTest {
         ScrollView results = findView(content, ScrollView.class);
         assertNotNull(input);
         assertNotNull(results);
-        instrument.runOnMainSync(() -> {
-            input.requestFocus();
-            input.setText("界面检查");
-            activity.getSystemService(InputMethodManager.class).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-        });
+        tapView(input);
+        instrument.runOnMainSync(() -> input.setText("界面检查"));
         awaitSearchViewport(results, true, false);
-        click("开始搜索");
+        click("从当前页面开始搜索");
+        int searchHeight = awaitSearchViewport(results, false, true);
+        View row = searchRows(results).getChildAt(0);
+
+        tapView(input);
         awaitSearchViewport(results, true, true);
         int[] location = new int[2];
         instrument.runOnMainSync(() -> {
-            View row = ((ViewGroup) results.getChildAt(0)).getChildAt(0);
-            row.getLocationOnScreen(location);
-            location[0] += row.getWidth() / 2;
-            location[1] += row.getHeight() / 2;
+            int blankY = results.getHeight() - UiKit.dp(context, 8);
+            assertTrue(results.getChildAt(0).getBottom() - results.getScrollY() < blankY);
+            results.getLocationOnScreen(location);
+            location[0] += results.getWidth() / 2;
+            location[1] += blankY;
         });
-        long down = SystemClock.uptimeMillis();
-        pointer(down, android.view.MotionEvent.ACTION_DOWN, location[0], location[1]);
-        pointer(down, android.view.MotionEvent.ACTION_UP, location[0], location[1]);
-        instrument.waitForIdleSync();
+        tapAt(location[0], location[1]);
+        assertEquals(searchHeight, awaitSearchViewport(results, false, true));
 
+        tapView(input);
+        awaitSearchViewport(results, true, true);
+        tapView(row);
+        assertEquals(searchHeight, awaitSearchViewport(results, false, true));
+        assertSame(initialViewport, readerView("readerRoot"));
+        assertTrue(results.isAttachedToWindow());
+
+        tapView(row);
         View previewViewport = readerView("readerRoot");
         assertNotSame(initialViewport, previewViewport);
         assertFalse(results.isAttachedToWindow());
@@ -225,6 +411,23 @@ public class ModernUiDeviceTest {
         ScrollView restoredResults = findView(content, ScrollView.class);
         assertNotNull(restoredResults);
         awaitSearchViewport(restoredResults, false, true);
+    }
+
+    private void tapView(View view) {
+        int[] location = new int[2];
+        instrument.runOnMainSync(() -> {
+            view.getLocationOnScreen(location);
+            location[0] += view.getWidth() / 2;
+            location[1] += view.getHeight() / 2;
+        });
+        tapAt(location[0], location[1]);
+    }
+
+    private void tapAt(int x, int y) {
+        long down = SystemClock.uptimeMillis();
+        pointer(down, android.view.MotionEvent.ACTION_DOWN, x, y);
+        pointer(down, android.view.MotionEvent.ACTION_UP, x, y);
+        instrument.waitForIdleSync();
     }
 
     private int[] awaitReaderViewport(View viewport, View toolbar, int height, int bottom)
@@ -266,7 +469,7 @@ public class ModernUiDeviceTest {
                 measurement[2] = activity.getWindowManager().getCurrentWindowMetrics().getBounds().bottom
                         - insets.getInsets(bottomInsets).bottom - UiKit.dp(context, 12);
                 measurement[3] = insets.isVisible(WindowInsets.Type.ime()) == keyboard
-                        && (!hasResults || ((ViewGroup) results.getChildAt(0)).getChildCount() > 0) ? 1 : 0;
+                        && (!hasResults || searchRows(results).getChildCount() > 0) ? 1 : 0;
             });
             if (measurement[3] == 1 && measurement[0] > 0
                     && Math.abs(measurement[1] - measurement[2]) <= 1) return measurement[0];

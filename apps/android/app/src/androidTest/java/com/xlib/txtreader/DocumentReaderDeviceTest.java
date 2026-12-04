@@ -159,7 +159,7 @@ public class DocumentReaderDeviceTest {
     private File pdf(boolean encrypted)throws Exception{
         File dir=new File(context.getFilesDir(),"books");dir.mkdirs();File file=new File(dir,"991-device.pdf");
         try(PDDocument doc=new PDDocument()){
-            for(int i=0;i<3;i++){PDPage page=new PDPage();doc.addPage(page);try(PDPageContentStream out=new PDPageContentStream(doc,page)){out.beginText();out.setFont(PDType1Font.HELVETICA,20);out.newLineAtOffset(40,700);out.showText("Hello original page "+(i+1)+" Hello");out.endText();}}
+            for(int i=0;i<3;i++){PDPage page=new PDPage();doc.addPage(page);try(PDPageContentStream out=new PDPageContentStream(doc,page)){out.beginText();out.setFont(PDType1Font.HELVETICA,20);out.newLineAtOffset(40,700);out.showText("Hello original "+(i+1)+" Hello");out.endText();}}
             if(encrypted){StandardProtectionPolicy protection=new StandardProtectionPolicy("owner-fixture-only","reader-fixture-only",new AccessPermission());protection.setEncryptionKeyLength(128);doc.protect(protection);}
             doc.save(file);
         }
@@ -208,11 +208,11 @@ public class DocumentReaderDeviceTest {
         worker.execute(()->{entered.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
         assertTrue(entered.await(5,TimeUnit.SECONDS));
         try{
-            click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从书首搜索");click("搜索");
+            click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从头开始搜索");
             click("停止搜索");waitFor(()->field(activity,"search")==null);
         }finally{release.countDown();}
         worker.submit(()->{}).get(10,TimeUnit.SECONDS);
-        click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从书首搜索");click("搜索");
+        click("搜索");screenshot("modern-pdf-search.png");input("Hello");click("从头开始搜索");
         waitFor(()->!(boolean)field(activity,"searching"));
         List<DocumentSearch.Hit> hits=(List<DocumentSearch.Hit>)field(activity,"searchHits");
         assertEquals(3,hits.size());assertEquals(0,hits.get(0).locator.page);
@@ -226,7 +226,15 @@ public class DocumentReaderDeviceTest {
             assertEquals(2, label.getSpans(0, label.length(),
                     android.text.style.BackgroundColorSpan.class).length);
         });
-        click("关闭");assertEquals(1,database.loadBooks().get(0).locator.page);assertEquals(readAt,database.loadBooks().get(0).updatedAt);
+        click("关闭");
+        click("搜索");click("从当前页面开始搜索");
+        waitFor(() -> !(boolean) field(activity, "searching"));
+        assertEquals(2, hits.size());
+        assertEquals(1, hits.get(0).locator.page);
+        assertTrue(((DocumentSearch) field(activity, "search")).needsWrap);
+        click("关闭");
+        assertEquals(1, database.loadBooks().get(0).locator.page);
+        assertEquals(readAt, database.loadBooks().get(0).updatedAt);
     }
     @Test public void damagedPdfAndEpubRetryInPlaceAndRestorePositionTimeAndBookmarks()throws Exception{
         for(String format:new String[]{"pdf","epub"}) {

@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -524,11 +525,33 @@ public final class DocumentReaderActivity extends Activity {
         if (!ready || opening || searching) return;
         if(temporary&&search!=null){showSearchResults();return;}
         if (pdf!=null ? !pdfSearchAvailable : !epubSearchAvailable) return;
-        EditText input = new EditText(this); input.setHint("2–32 个字符");input.setText(lastSearchQuery);
-        android.widget.CheckBox fromBeginning=new android.widget.CheckBox(this);fromBeginning.setText("从书首搜索");
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.addView(input);form.addView(fromBeginning);
-        AppDialogs.builder(this,dark).setTitle("搜索文档").setView(form).setPositiveButton("搜索", (d, w) ->
-                beginSearch(input.getText().toString(),fromBeginning.isChecked())).setNegativeButton("取消", null).show();
+        EditText input = new EditText(this);
+        input.setHint(R.string.search_query_hint);
+        input.setText(lastSearchQuery);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+
+        LinearLayout form = new LinearLayout(this);
+        form.setGravity(Gravity.CENTER_VERTICAL);
+        form.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        UiKit.SearchAction submit = fromBeginning -> {
+            UiKit.hideKeyboard(input);
+            beginSearch(input.getText().toString(), fromBeginning);
+        };
+        UiKit.addSearchActions(form, dark, submit);
+        input.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != EditorInfo.IME_ACTION_SEARCH) return false;
+            submit.start(false);
+            return true;
+        });
+
+        AlertDialog dialog = AppDialogs.builder(this, dark).setTitle("搜索文档").setView(form)
+                .setNegativeButton("取消", null).create();
+        searchDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (searchDialog == d) searchDialog = null;
+        });
+        dialog.show();
     }
     private void beginSearch(String query,boolean fromBeginning) {
         stopSearch();lastSearchQuery=query;

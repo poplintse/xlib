@@ -34,8 +34,9 @@ public class DocumentCoreTest {
         DocumentSearch search = new DocumentSearch("hello", 0, 100 * passage.length());
         List<DocumentSearch.Hit> initial = search.next(source);
         assertEquals(200, initial.size());
-        DocumentSearch.Hit hit = initial.get(0);
-        assertTrue(hit.snippet.substring(hit.firstMatch).startsWith("Hello HELLO"));
+        DocumentSearch.Hit hit = initial.get(1);
+        assertEquals(20, hit.firstMatch);
+        assertEquals("x".repeat(20) + "Hello HELLO " + "x".repeat(13), hit.snippet);
         List<DocumentSearch.Hit> second = search.next(source);
         assertEquals(150, second.size()); assertTrue(search.needsWrap); assertFalse(search.complete);
         assertTrue(search.next(source).isEmpty()); assertTrue(search.wrap());

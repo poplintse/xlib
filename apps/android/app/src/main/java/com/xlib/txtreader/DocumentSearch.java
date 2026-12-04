@@ -66,7 +66,7 @@ final class DocumentSearch {
                     DocumentLocator locator = source.locator(unit, start, this::isCancelled);
                     checkCancelled();
                     SearchSnippet snippet = SearchSnippet.around(text, pattern, start, end, offset,
-                            boundary, 30);
+                            boundary);
                     result.add(new Hit(locator, snippet, start, end));
                     offset = snippet.matchedThrough;
                     if (result.size() == 200) return result;

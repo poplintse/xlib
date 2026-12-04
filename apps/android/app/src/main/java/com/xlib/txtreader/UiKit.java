@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -17,8 +18,10 @@ import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.Gravity;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.SeekBar;
 import android.widget.EditText;
@@ -74,6 +77,11 @@ final class UiKit {
                 TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics());
     }
 
+    static void hideKeyboard(View view) {
+        InputMethodManager manager = view.getContext().getSystemService(InputMethodManager.class);
+        if (manager != null) manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
+    }
+
     static Drawable rounded(Context context, int color, int radiusDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
@@ -110,6 +118,34 @@ final class UiKit {
         button.setBackgroundTintList(null);
         button.setMinimumWidth(dp(context, TOUCH_TARGET));
         button.setMinimumHeight(dp(context, TOUCH_TARGET));
+    }
+
+    interface SearchAction { void start(boolean fromBeginning); }
+
+    static void addSearchActions(LinearLayout row, boolean dark, SearchAction action) {
+        addSearchAction(row, dark, false, action);
+        addSearchAction(row, dark, true, action);
+    }
+
+    private static void addSearchAction(LinearLayout row, boolean dark, boolean fromBeginning,
+                                        SearchAction action) {
+        Context context = row.getContext();
+        ImageButton button = new ImageButton(context);
+        int icon = fromBeginning ? R.drawable.ic_search_from_start : R.drawable.ic_search_forward;
+        int label = fromBeginning ? R.string.search_from_book_start : R.string.search_from_current_page;
+        button.setImageResource(icon);
+        button.setContentDescription(context.getString(label));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            button.setTooltipText(context.getString(label));
+        }
+        styleIconButton(context, button, dark ? DARK_ACCENT : LIGHT_ACCENT,
+                dark ? DARK_ACCENT_CONTAINER : LIGHT_ACCENT_CONTAINER, CONTROL_RADIUS);
+        button.setPadding(dp(context, 10), dp(context, 12), dp(context, 10), dp(context, 12));
+        button.setOnClickListener(v -> action.start(fromBeginning));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
+                dp(context, TOUCH_TARGET), dp(context, 52));
+        size.setMarginStart(dp(context, 6));
+        row.addView(button, size);
     }
 
     static void styleButton(Context context, Button button, int background, int foreground,
